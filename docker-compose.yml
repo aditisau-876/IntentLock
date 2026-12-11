@@ -1,0 +1,13 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: intentlock
+      POSTGRES_USER: intentlock
+      POSTGRES_PASSWORD: intentlock_dev_only
+    ports:
+      - "5432:5432"
+    volumes:
+      - intentlock_pg:/var/lib/postgresql/data
+volumes:
+  intentlock_pg:
