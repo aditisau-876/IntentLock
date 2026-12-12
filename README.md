@@ -10,7 +10,8 @@ IntentLock checks whether a code repository provides evidence that it satisfies 
 - Requirement-to-code evidence matching and traceability graph data.
 - Statuses: `satisfied`, `partial`, `missing`, `unverified`.
 - Docker-isolated selected pytest execution (disabled unless Docker is available and explicitly enabled).
-- Dashboard, criteria table, evidence panel, graph and JSON report export.
+- Multi-page React workspace: dashboard, projects, requirements, repository analysis, traceability, tests and PDF/JSON reports.
+- Session-based login/register when authentication is enabled; token-aware API client.
 - SQLite by default; PostgreSQL supported via `DATABASE_URL`.
 
 > Verification is evidence-based assistance, not a formal proof of correctness. A missing test is not automatically proof that an implementation is missing. IntentLock uses `unverified` when evidence is insufficient.
@@ -47,8 +48,16 @@ npm run dev
 ```
 Open http://localhost:5173.
 
-### 3. Sample repository
-Use `sample-project/` as a demo repository. Zip its contents (not the parent folder) and upload it through IntentLock.
+### 3. Benchmark repositories
+Two ready-to-use benchmark repositories are included:
+- `benchmarks/incomplete/` — intentionally incomplete password-reset implementation.
+- `benchmarks/corrected/` — corrected reference implementation.
+
+Build ZIP archives from the repository root:
+```bash
+python benchmarks/build_benchmark_zips.py
+```
+Upload the generated ZIPs through the Repository page. The generated archives are build artifacts; the benchmark source folders are committed to Git.
 
 ## Docker test runner
 The runner executes only selected pytest files inside a Docker container with:
@@ -81,7 +90,7 @@ The backend calls an OpenAI-compatible `/chat/completions` endpoint. If these va
 - `POST /api/projects/{id}/repository` — upload ZIP
 - `POST /api/projects/{id}/analyze` — analyze extracted repository
 - `POST /api/projects/{id}/verify` — verify criteria against code evidence
-- `POST /api/projects/{id}/tests` — execute selected pytest files in Docker
+- `POST /api/projects/{id}/tests/run` — execute selected pytest node IDs in Docker
 - `GET /api/projects/{id}/report` — full report
 - `GET /api/projects/{id}/graph` — graph nodes and edges
 - `GET /health` — health check
@@ -96,10 +105,10 @@ The backend calls an OpenAI-compatible `/chat/completions` endpoint. If these va
 ## Suggested demo
 1. Create a project and enter: "Implement password reset with email verification, expiring tokens, one-time use and hashed password storage."
 2. Compile criteria.
-3. Upload `sample-project/demo_password_reset.zip`.
+3. Run `python benchmarks/build_benchmark_zips.py` from the repository root, then upload the generated ZIP from `benchmarks/` (start with the incomplete benchmark).
 4. Analyze and verify.
 5. Inspect evidence links and missing/unverified criteria.
-6. Export the report.
+6. Export the report as PDF or JSON.
 
 ## OxCode workflow
 See `OXCODE_WORKFLOW.md` for suggested Plan/Agent prompts and a commit evidence checklist.
