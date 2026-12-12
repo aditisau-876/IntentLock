@@ -1,5 +1,9 @@
 # IntentLock – AI-Powered Requirement Verification Platform
 
+## Google sign-in setup
+
+Google OAuth is implemented through Supabase Auth. Follow [`GOOGLE_AUTH_SETUP.md`](GOOGLE_AUTH_SETUP.md) to configure Google Cloud credentials, Supabase provider settings, redirect URLs, and frontend environment variables.
+
 ## Overview
 
 **IntentLock** is an AI-powered developer assurance platform designed to verify whether a software application actually fulfils the requirements originally specified by the developer.
@@ -690,6 +694,21 @@ VITE_API_URL=https://YOUR-BACKEND-URL
 6. Deploy the application.
 
 Ensure that the backend CORS configuration allows requests from the deployed frontend domain.
+
+---
+
+## Simple Supabase Login (No Email Confirmation)
+
+IntentLock uses Supabase Auth for email-and-password registration and login. The frontend does not require Resend, SMTP, or an email-confirmation link. To make new accounts sign in immediately, disable email confirmation in the Supabase project:
+
+1. Open **Supabase Dashboard → Authentication → Providers → Email** (the exact menu label may vary).
+2. Turn **Confirm email** OFF and save the change.
+3. Keep the project URL and publishable/anon key in `backend/.env` as `SUPABASE_URL` and `SUPABASE_ANON_KEY`.
+4. Restart the FastAPI backend and register a new account in IntentLock. A successful signup should return an access token and refresh token, then open the workspace automatically.
+
+**Important security trade-off:** with confirmation disabled, Supabase does not verify that a person owns the email address they enter. Anyone can register using an address they do not control. This is suitable for local development or a controlled demo, but email verification is recommended before opening a public production signup. Existing accounts created while confirmation was enabled may need to be confirmed or handled separately in Supabase before they can sign in.
+
+No Resend API key, SMTP sender address, or custom domain is needed for this login flow. Passwords remain managed by Supabase Auth; do not store plaintext passwords or expose the service-role key in the frontend.
 
 ---
 
