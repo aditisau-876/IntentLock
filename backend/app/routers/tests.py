@@ -27,6 +27,7 @@ from ..services.queries import latest_analysis_run, latest_test_execution, proje
 from ..services.runner import docker_status, run_pytest_in_docker
 from ..services.traceability import summarise
 from ..services.verification import verify_project
+from ..services.repository_files import ensure_repository_root
 
 router = APIRouter(prefix="/api/projects", tags=["tests"])
 
@@ -36,14 +37,7 @@ def _repository_root(db: Session, project: Project) -> Path:
     version = repository.latest_version if repository else None
     if version is None:
         raise AppError("Upload a repository first.", status_code=400, code="no_repository")
-    root = Path(version.root_path)
-    if not root.is_dir():
-        raise AppError(
-            "The uploaded repository is no longer available on disk. Upload it again.",
-            status_code=409,
-            code="repository_missing",
-        )
-    return root
+    return ensure_repository_root(version, project.id)
 
 
 @router.get("/{project_id}/tests")

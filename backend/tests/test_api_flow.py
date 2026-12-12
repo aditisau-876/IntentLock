@@ -81,6 +81,18 @@ def test_full_verification_workflow(auth_client):
     assert body["summary"]["total_criteria"] == 6
     assert body["summary"]["verification_coverage"] == 0.0
 
+    # A second verification creates a new immutable run; earlier evidence remains stored.
+    second = auth_client.post(f"/api/projects/{project['id']}/verify", params={"use_llm": "false"})
+    assert second.status_code == 200, second.text
+    from app.db import SessionLocal
+    from app.models import Evidence, VerificationReport
+    with SessionLocal() as session:
+        runs = session.query(VerificationReport).filter_by(project_id=project["id"]).order_by(VerificationReport.created_at).all()
+        evidence_rows = session.query(Evidence).join(VerificationReport, Evidence.verification_run_id == VerificationReport.id).filter(VerificationReport.project_id == project["id"]).all()
+        assert len(runs) == 3  # one invalidation snapshot plus two verification runs
+        assert len({row.verification_run_id for row in evidence_rows}) == 2
+        assert any(row.source_hash for row in evidence_rows)
+
     # traceability + graph
     traceability = auth_client.get(f"/api/projects/{project['id']}/traceability").json()
     assert len(traceability["criteria"]) == 6
@@ -113,6 +125,8 @@ def test_full_verification_workflow(auth_client):
     assert report["executive_summary"]
     assert report["limitations"]
     assert len(report["criteria"]) == 6
+    assert any(item.get("source_hash") for criterion in report["criteria"] for item in criterion["evidence"])
+    assert auth_client.get(f"/api/projects/{project['id']}/verification-runs").status_code == 200
     for criterion in report["criteria"]:
         assert "evidence" in criterion
         assert "missing_details" in criterion

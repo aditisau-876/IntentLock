@@ -56,9 +56,15 @@ class UserOut(ORMModel):
 
 
 class AuthResponse(BaseModel):
-    token: str
-    expires_at: datetime
+    token: str | None = None
+    refresh_token: str | None = None
+    expires_at: datetime | None = None
+    email_confirmation_required: bool = False
     user: UserOut
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(min_length=20, max_length=2000)
 
 
 # ------------------------------------------------------------------------ projects

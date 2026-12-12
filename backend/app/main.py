@@ -12,6 +12,7 @@ from .config import settings
 from .db import init_db
 from .errors import register_error_handlers
 from .routers import auth, meta, projects, reports, repositories, requirements, tests, traceability
+from .services import supabase_auth, supabase_storage
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("intentlock")
@@ -32,13 +33,20 @@ IntentLock independently verifies what an AI coding agent actually built.
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if settings.environment.lower() == "production":
+        if not settings.database_url.startswith(("postgresql", "postgres")):
+            raise RuntimeError("Production requires Supabase PostgreSQL via DATABASE_URL; SQLite is not supported.")
+        if settings.auth_enabled and not supabase_auth.configured():
+            raise RuntimeError("Production authentication requires SUPABASE_URL and SUPABASE_ANON_KEY.")
+        if not supabase_storage.enabled():
+            raise RuntimeError("Production repository persistence requires SUPABASE_SERVICE_ROLE_KEY and SUPABASE_STORAGE_BUCKET.")
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     if settings.auto_create_schema:
         init_db()
     logger.info(
         "IntentLock %s starting (auth=%s, llm=%s, docker_tests=%s)",
         settings.version,
-        settings.auth_enabled,
+        settings.auth_enabled and supabase_auth.configured(),
         settings.llm_configured,
         settings.enable_docker_tests,
     )
@@ -82,6 +90,9 @@ def health() -> dict:
         "service": "IntentLock API",
         "version": settings.version,
         "auth_enabled": settings.auth_enabled,
+        "auth_provider": "supabase" if supabase_auth.configured() else "not_configured",
+        "database_provider": "supabase_postgres" if settings.database_url.startswith(("postgresql", "postgres")) else "local_sqlite",
+        "repository_storage": "supabase_storage" if supabase_storage.enabled() else "local_disk",
     }
 
 
