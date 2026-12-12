@@ -1,5 +1,6 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { supabase, supabaseConfigured } from "./lib/supabase";
 import {
   Activity, AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Code2, Download, FileArchive, FileCheck2, FileCode2, FileText, GitBranch,
@@ -46,63 +47,107 @@ function Field({label,children,hint}) {
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
-function AuthScreen({onAuthenticated, recoveryMode=false, onRecoveryComplete}) {
-  const [mode,setMode] = useState(recoveryMode ? "reset" : "login");
+function Brand() {
+  return <div className="brand"><span className="brand-wordmark">IntentLock</span><span className="brand-caption">ENGINEERING ASSURANCE</span></div>;
+}
+
+function GoogleMark() {
+  return <svg aria-hidden="true" viewBox="0 0 48 48" width="18" height="18"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 37.95 46.98 31.85 46.98 24.55Z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a24 24 0 0 0 0 21.56l7.98-6.19Z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/></svg>;
+}
+
+function AuthScreen({onAuthenticated,onClose}) {
+  const [mode,setMode] = useState("login");
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
-  const [confirmPassword,setConfirmPassword] = useState("");
   const [name,setName] = useState("");
   const [busy,setBusy] = useState(false);
+  const [googleBusy,setGoogleBusy] = useState(false);
   const [error,setError] = useState("");
-  const [success,setSuccess] = useState("");
+
   async function submit(e) {
-    e.preventDefault(); setError(""); setSuccess(""); setBusy(true);
+    e.preventDefault(); setError(""); setBusy(true);
     try {
-      if (mode === "recover") {
-        const result = await api("/api/auth/password/recover", {method:"POST",body:{email}});
-        setSuccess(result.message || "If an account exists for that email, a password reset link has been sent.");
-        return;
-      }
-      if (mode === "reset") {
-        if (password !== confirmPassword) throw new Error("The passwords do not match.");
-        await api("/api/auth/password/update", {method:"POST",body:{password}});
-        setToken(null); history.replaceState({}, "", location.pathname);
-        setPassword(""); setConfirmPassword(""); setMode("login");
-        onRecoveryComplete?.();
-        setSuccess("Password updated. Sign in with your new password.");
-        return;
-      }
-      const data = await api(`/api/auth/${mode}`, {method:"POST",body:{email,password,...(mode==="register"?{name}:{})}});
-      if (!data.token) { setSuccess("Account created. Please confirm your email using the link Supabase sent, then sign in."); return; }
+      const data = await api(`/api/auth/${mode}`, { method:"POST", body:{email,password,...(mode==="register"?{name}: {})} });
+      if (!data.token || !data.refresh_token) throw new Error("Supabase did not create a session. Turn off Confirm email in Supabase Authentication settings and try again.");
       setToken(data.token); setRefreshToken(data.refresh_token); onAuthenticated(data.user);
-    } catch(err) { setError(err.message); } finally { setBusy(false); }
+    } catch(err) { setError(err.message || "Authentication failed. Please try again."); }
+    finally { setBusy(false); }
   }
-  const title = mode === "login" ? "Welcome back." : mode === "register" ? "Create your workspace." : mode === "recover" ? "Reset your password." : "Choose a new password.";
-  return <div className="auth-screen">
-    <div className="auth-glow"/>
-    <div className="auth-card">
+
+  
+async function continueWithGoogle() {
+  setError("");
+
+  if (!supabaseConfigured) {
+    setError("Google sign-in is not configured. Check your Supabase environment variables.");
+    return;
+  }
+
+  setGoogleBusy(true);
+
+  try {
+    const { error: oauthError } =
+      await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/dashboard`,
+          queryParams: {
+            prompt: "select_account",
+          },
+        },
+      });
+
+    if (oauthError) throw oauthError;
+  } catch (err) {
+    setError(err.message || "Could not start Google sign-in.");
+    setGoogleBusy(false);
+  }
+}
+
+
+  return <div className="auth-overlay" role="dialog" aria-modal="true" aria-labelledby="auth-title" onMouseDown={e=>{if(e.target===e.currentTarget)onClose?.();}}>
+    <div className="auth-panel">
+      <button className="auth-close" onClick={onClose} aria-label="Close sign in">×</button>
       <Brand/>
-      <div className="auth-intro"><span className="eyebrow">DEVELOPER ASSURANCE PLATFORM</span><h1>{title}</h1><p>Verify what your AI coding agent actually built.</p></div>
+      <div className="auth-intro"><span className="eyebrow">YOUR ENGINEERING WORKSPACE</span><h2 id="auth-title">{mode==="login"?"Welcome back":"Create your account"}</h2><p>Sign in to review requirements, implementation evidence and verification results.</p></div>
+      <button className="google-button" onClick={continueWithGoogle} disabled={googleBusy || busy}><GoogleMark/>{googleBusy?"Connecting to Google…":"Continue with Google"}</button>
+      <div className="auth-divider"><span>or continue with email</span></div>
       <form onSubmit={submit} className="stack">
-        {mode==="register" && <Field label="Your name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Ada Lovelace" maxLength={120}/></Field>}
-        {mode!=="reset" && <Field label="Email address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field>}
-        {(mode==="login" || mode==="register" || mode==="reset") && <Field label={mode==="reset"?"New password":"Password"} hint={mode==="register"||mode==="reset"?"Use at least 8 characters.":null}><input type="password" required minLength={mode==="register"||mode==="reset"?8:1} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></Field>}
-        {mode==="reset" && <Field label="Confirm new password"><input type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="••••••••"/></Field>}
-        {error && <div className="alert error"><AlertCircle size={16}/>{error}</div>}
-        {success && <div className="alert success"><CheckCircle2 size={16}/>{success}</div>}
-        <Button type="submit" loading={busy}>{mode==="login"?"Sign in":mode==="register"?"Create account":mode==="recover"?"Send reset link":"Update password"} <ArrowRight size={16}/></Button>
+        {mode==="register" && <Field label="Name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Your name" maxLength={120} autoComplete="name" required/></Field>}
+        <Field label="Email address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field>
+        <Field label="Password" hint={mode==="register"?"Use at least 8 characters.":null}><input type="password" required minLength={mode==="register"?8:1} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Enter your password"/></Field>
+        {error && <div className="auth-error" role="alert">{error}</div>}
+        <Button type="submit" loading={busy}>{mode==="login"?"Sign in":"Create account"}<ArrowRight size={15}/></Button>
       </form>
-      {mode==="login" && <p className="auth-switch"><button onClick={()=>{setMode("recover");setError("");setSuccess("");}}>Forgot password?</button></p>}
-      {mode!=="reset" && <p className="auth-switch">{mode==="login"?"New to IntentLock?":mode==="register"?"Already have an account?":"Remembered your password?"} <button onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setSuccess("");}}>{mode==="login"?"Create account":"Sign in"}</button></p>}
-      <div className="auth-foot"><LockKeyhole size={13}/> Your projects are isolated to your account.</div>
+      <p className="auth-switch">{mode==="login"?"New to IntentLock?":"Already have an account?"} <button type="button" onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode==="login"?"Create an account":"Sign in"}</button></p>
+      <p className="auth-privacy">Your workspaces remain private to your account.</p>
     </div>
   </div>;
 }
 
-function Brand() {
-  return <div className="brand"><div className="brand-mark"><ShieldCheck size={22}/></div><div><b>IntentLock</b><small>VERIFY THE INTENT</small></div></div>;
+function LandingScreen({onOpenAuth}) {
+  useEffect(()=>{
+    const nodes=[...document.querySelectorAll(".landing-page [data-reveal]")];
+    if (!("IntersectionObserver" in window)) { nodes.forEach(n=>n.classList.add("is-visible")); return; }
+    const observer=new IntersectionObserver(entries=>entries.forEach(entry=>entry.target.classList.toggle("is-visible",entry.isIntersecting)),{threshold:0.14});
+    nodes.forEach(node=>observer.observe(node));
+    return ()=>observer.disconnect();
+  },[]);
+  return <div className="landing-page">
+    <header className="landing-nav"><a className="landing-brand" href="#top"><Brand/></a><nav><a href="#why">Why IntentLock</a><a href="#workflow">How it works</a></nav><button className="landing-nav-cta" onClick={onOpenAuth}>Sign in <ArrowRight size={15}/></button></header>
+    <main id="top">
+      <section className="landing-hero" data-reveal>
+        <div className="landing-hero-copy"><span className="eyebrow">REQUIREMENT-LED SOFTWARE ASSURANCE</span><h1>Know what was built.<br/><em>Know what was proven.</em></h1><p>IntentLock connects the original requirement to implementation evidence and test results, so teams can verify software with clarity instead of guesswork.</p><div className="landing-actions"><button className="landing-primary" onClick={onOpenAuth}>Get started <ArrowRight size={16}/></button><a className="landing-secondary" href="#workflow">Explore the workflow <span>↓</span></a></div><div className="landing-note">A clearer path from intent to evidence.</div></div>
+        <div className="landing-visual" aria-label="Illustration of requirement verification"><div className="visual-topline"><span>VERIFICATION RECORD</span><span>01 / 03</span></div><div className="visual-requirement"><small>REQUIREMENT</small><p>“Users can securely access their saved projects.”</p><span className="visual-tag">Original intent</span></div><div className="visual-connector"></div><div className="visual-evidence"><small>IMPLEMENTATION EVIDENCE</small><div className="evidence-line"><span className="evidence-dot"></span><span>Authentication route</span><b>Found</b></div><div className="evidence-line"><span className="evidence-dot"></span><span>Project ownership check</span><b>Found</b></div><div className="evidence-line pending"><span className="evidence-dot"></span><span>Access isolation test</span><b>Review</b></div></div><div className="visual-footer"><span>TRACEABLE BY DESIGN</span><span>INTENT → CODE → TESTS</span></div></div>
+      </section>
+      <section className="landing-statement" id="why" data-reveal><span className="eyebrow">THE PROBLEM WITH “IT WORKS”</span><h2>Working software is not the same as <em>verified software.</em></h2><p>Requirements get lost between conversations, code and testing. IntentLock keeps those pieces connected, making it easier to see what is satisfied, what is partial and what still needs attention.</p></section>
+      <section className="landing-features" data-reveal><article><span className="feature-index">01</span><h3>Start with requirements</h3><p>Turn project expectations into structured, reviewable acceptance criteria.</p></article><article><span className="feature-index">02</span><h3>Connect code to intent</h3><p>Inspect repository structure and trace relevant implementation evidence back to each criterion.</p></article><article><span className="feature-index">03</span><h3>Verify with tests</h3><p>Review test execution and reports to understand what has evidence and what needs review.</p></article></section>
+      <section className="landing-workflow" id="workflow" data-reveal><div><span className="eyebrow">A CONNECTED WORKFLOW</span><h2>From the brief to a verifiable result.</h2><p>One workspace for the decisions, implementation and checks that shape software quality.</p></div><div className="workflow-steps"><div><span>01</span><b>Define</b><small>Capture requirements and acceptance criteria.</small></div><div><span>02</span><b>Inspect</b><small>Connect a repository and identify implementation evidence.</small></div><div><span>03</span><b>Validate</b><small>Run available checks and review traceability reports.</small></div></div></section>
+      <section className="landing-final" data-reveal><span className="eyebrow">INTENTLOCK</span><h2>Make confidence part of the process.</h2><p>Keep every requirement connected to the evidence that supports it.</p><button className="landing-primary" onClick={onOpenAuth}>Open your workspace <ArrowRight size={16}/></button></section>
+    </main>
+    <footer className="landing-footer"><Brand/><span>Requirement-led engineering assurance.</span><a href="#top">Back to top ↑</a></footer>
+  </div>;
 }
-
 function App() {
   const [user,setUser] = useState(null);
   const [authReady,setAuthReady] = useState(false);
@@ -115,7 +160,7 @@ function App() {
   const [error,setError] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
   const [meta,setMeta] = useState(null);
-  const [recoveryMode,setRecoveryMode] = useState(false);
+  const [authModal,setAuthModal] = useState(false);
 
   const navigate = useCallback((next) => {
     const safe = NAV.some(n=>n.id===next) ? next : "dashboard";
@@ -134,31 +179,34 @@ function App() {
     return list;
   },[project?.id]);
   useEffect(()=>{
-    const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
-    const recoveryToken = hash.get("access_token");
-    if (recoveryToken && hash.get("type") === "recovery") {
-      setToken(recoveryToken); setRefreshToken(hash.get("refresh_token")); setRecoveryMode(true);
-      history.replaceState({}, "", location.pathname);
-    }
     (async()=>{
       try {
+        // Supabase completes the Google OAuth callback here. The API continues
+        // to receive the same Supabase access token as email/password login.
+        if (supabaseConfigured) {
+          const {data:{session},error:sessionError}=await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (session?.access_token) {
+  setToken(session.access_token);
+  setRefreshToken(session.refresh_token);
+}
+        }
         const m=await api("/api/meta"); setMeta(m); setAuthEnabled(!!m.features?.auth_enabled);
-        if (m.features?.auth_enabled) {
-          if (getToken()) {
-            try { const me=await api("/api/auth/me"); setUser(me); await refreshProjects(); }
-            catch { setToken(null); }
-          }
-        } else { setUser({name:"Local workspace",email:"local@intentlock"}); await refreshProjects(); }
+        if (m.features?.auth_enabled && getToken()) {
+          try { const me=await api("/api/auth/me"); setUser(me); await refreshProjects(); }
+          catch { setToken(null); if(supabaseConfigured) await supabase.auth.signOut({scope:"local"}).catch(()=>{}); }
+        } else if (!m.features?.auth_enabled) { setUser({name:"Local workspace",email:"local@intentlock"}); await refreshProjects(); }
       } catch(err) { setError(`Cannot connect to API: ${err.message}. Start the backend and check VITE_API_URL.`); }
       finally { setAuthReady(true); }
     })();
   },[]);
   async function authenticated(nextUser) {
-    setUser(nextUser); await refreshProjects();
+    setUser(nextUser); setPage("dashboard"); history.replaceState({}, "", "/dashboard"); await refreshProjects();
   }
   async function logout() {
     try { await api("/api/auth/logout",{method:"POST"}); } catch {}
-    setToken(null); setUser(null); setProject(null); setProjects([]);
+    if (supabaseConfigured) await supabase.auth.signOut({scope:"local"}).catch(()=>{});
+    setToken(null); setUser(null); setProject(null); setProjects([]); setPage("dashboard"); history.replaceState({}, "", "/");
   }
   async function createProject(name,description="") {
     const created=await api("/api/projects",{method:"POST",body:{name,description}});
@@ -172,7 +220,7 @@ function App() {
   }
 
   if (!authReady) return <div className="loading-screen"><Loader2 className="spin" size={26}/> Connecting to IntentLock…</div>;
-  if (authEnabled && (!user || recoveryMode)) return <><AuthScreen onAuthenticated={authenticated} recoveryMode={recoveryMode} onRecoveryComplete={()=>setRecoveryMode(false)}/>{error && <div className="floating-error">{error}</div>}</>;
+  if (authEnabled && !user) return <><LandingScreen onOpenAuth={()=>setAuthModal(true)}/>{authModal&&<AuthScreen onAuthenticated={authenticated} onClose={()=>setAuthModal(false)}/>}</>;
   if (error && !meta) return <div className="connection-error"><ShieldCheck size={30}/><h2>IntentLock API unavailable</h2><p>{error}</p><Button onClick={()=>location.reload()}>Retry connection</Button></div>;
 
   const Page = {
