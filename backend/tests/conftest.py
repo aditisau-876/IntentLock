@@ -83,6 +83,16 @@ def _mock_supabase_auth(monkeypatch):
     monkeypatch.setattr(supabase_auth, "refresh", _fake_refresh)
     monkeypatch.setattr(supabase_auth, "signout", _fake_signout)
 
+
+@pytest.fixture(autouse=True)
+def _mock_supabase_storage(monkeypatch):
+    """Simulate private Supabase Storage without making network requests."""
+    from app.services import supabase_storage
+
+    monkeypatch.setattr(supabase_storage, "enabled", lambda: True)
+    monkeypatch.setattr(supabase_storage, "upload_archive", lambda path, content: None)
+    monkeypatch.setattr(supabase_storage, "delete_archive", lambda path: None)    
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCHMARKS = REPO_ROOT / "benchmarks"
 DEMO_REQUIREMENT = (
