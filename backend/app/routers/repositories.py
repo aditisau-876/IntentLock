@@ -169,8 +169,7 @@ async def upload_repository(
     if not filename.lower().endswith(".zip"):
         raise AppError("Upload a .zip archive of the repository.", status_code=400)
 
-    if settings.supabase_storage_required and not supabase_storage.enabled():
-        raise AppError("Repository archive storage is not configured. Set the Supabase Storage service key.", status_code=503, code="storage_not_configured")
+    
     repository = db.query(Repository).filter(Repository.project_id == project.id).first()
     if repository is None:
         repository = Repository(project_id=project.id, name=filename)
@@ -202,6 +201,15 @@ async def upload_repository(
         if size == 0:
             raise AppError("The uploaded archive is empty.", status_code=400)
         extracted = safe_extract_zip(zip_path, version_dir / "repo", _limits())
+
+        # Check required storage only after the archive has passed validation.
+        if settings.supabase_storage_required and not supabase_storage.enabled():
+            raise AppError(
+                "Repository archive storage is not configured. Set the Supabase Storage service key.",
+            status_code=503,
+            code="storage_not_configured",
+        )
+
         storage_path = None
         if supabase_storage.enabled():
             storage_path = f"users/{user.id if user else 'anonymous'}/projects/{project.id}/v{next_version}/{filename}"
