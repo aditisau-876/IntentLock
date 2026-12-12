@@ -137,7 +137,7 @@ def validate_node_ids(repo_root: Path, node_ids: list[str]) -> tuple[list[str], 
         if not target.is_file():
             rejected.append(raw)
             continue
-        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", part) for part in parts[1:]):
+        if any(not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*(?:\[[^\r\n]*\])?", part) for part in parts[1:]):
             rejected.append(raw)
             continue
         safe.append("::".join([file_part, *parts[1:]]))
@@ -253,14 +253,6 @@ def run_pytest_in_docker(repo_root: str | Path, node_ids: list[str]) -> TestRunO
             image=image,
         )
 
-    if rejected:
-        return TestRunOutcome(
-            status="rejected",
-            message="Invalid or unsafe test selection: " + ", ".join(rejected[:5]),
-            image=image,
-        )
-    if not safe:
-        return TestRunOutcome(status="rejected", message="No valid test files selected.", image=image)
     status = docker_status()
     if not status["available"]:
         return TestRunOutcome(status="unavailable", message=status["reason"], image=image)
@@ -277,17 +269,25 @@ def run_pytest_in_docker(repo_root: str | Path, node_ids: list[str]) -> TestRunO
         f"--memory={settings.test_memory_limit}",
         f"--memory-swap={settings.test_memory_limit}",
         f"--cpus={settings.test_cpu_limit}",
-        "--pids-limit=128",
+        "--pids-limit=64",
+        "--init",
+        "--ipc=none",
+        "--shm-size=16m",
+        "--ulimit=nofile=64:64",
+        "--ulimit=core=0",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         "--user=65534:65534",
-        "--tmpfs=/tmp:rw,noexec,nosuid,size=128m",
+        "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=128m",
         "-e",
         "PYTHONDONTWRITEBYTECODE=1",
         "-e",
         "PYTHONPATH=/workspace",
         "-e",
         "PYTHONHASHSEED=0",
+        "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1",
+        "HOME=/tmp",
+        "TMPDIR=/tmp",
         "-v",
         f"{root}:/workspace:ro",
         "-w",

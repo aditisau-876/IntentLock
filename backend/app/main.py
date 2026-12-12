@@ -7,6 +7,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
+from sqlalchemy import inspect, text
+from .db import engine
 
 from .config import settings
 from .db import init_db
@@ -34,6 +37,12 @@ IntentLock independently verifies what an AI coding agent actually built.
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     if settings.environment.lower() == "production":
+        if settings.auto_create_schema:
+            raise RuntimeError("Production requires AUTO_CREATE_SCHEMA=false and an explicit `alembic upgrade head` migration step.")
+        if not settings.auth_enabled:
+            raise RuntimeError("Production requires AUTH_ENABLED=true; anonymous shared workspaces are not supported.")
+        if "*" in settings.cors_origins:
+            raise RuntimeError("Production CORS_ORIGINS must list explicit frontend origins; wildcard origins are not allowed.")
         if not settings.database_url.startswith(("postgresql", "postgres")):
             raise RuntimeError("Production requires Supabase PostgreSQL via DATABASE_URL; SQLite is not supported.")
         if settings.auth_enabled and not supabase_auth.configured():
@@ -43,6 +52,10 @@ async def lifespan(_app: FastAPI):
     settings.upload_dir.mkdir(parents=True, exist_ok=True)
     if settings.auto_create_schema:
         init_db()
+    elif settings.environment.lower() == "production":
+        with engine.connect() as connection:
+            if not inspect(connection).has_table("alembic_version"):
+                raise RuntimeError("Database migrations are missing. Run `alembic upgrade head` from backend/ before starting production.")
     logger.info(
         "IntentLock %s starting (auth=%s, llm=%s, docker_tests=%s)",
         settings.version,
@@ -62,6 +75,24 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json",
 )
+
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request, call_next):
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+        if settings.environment.lower() == "production":
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        if request.url.path.startswith("/api/auth/"):
+            response.headers.setdefault("Cache-Control", "no-store")
+            response.headers.setdefault("Pragma", "no-cache")
+        return response
+
+
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -104,3 +135,24 @@ def root() -> dict:
         "docs": "/docs",
         "health": "/health",
     }
+
+
+@app.get("/ready", tags=["meta"])
+def readiness() -> dict:
+    """Readiness probe: verify the database is reachable and required config exists."""
+    try:
+        with engine.connect() as connection:
+            connection.execute(text("SELECT 1"))
+    except Exception as exc:
+        logger.warning("Readiness check failed: database unavailable (%s)", type(exc).__name__)
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail="Database is unavailable.") from exc
+    checks = {
+        "database": "ok",
+        "supabase_auth": "configured" if not settings.auth_enabled or supabase_auth.configured() else "missing",
+        "repository_storage": "configured" if not settings.supabase_storage_required or supabase_storage.enabled() else "missing",
+    }
+    if "missing" in checks.values():
+        from fastapi import HTTPException
+        raise HTTPException(status_code=503, detail={"status": "not_ready", "checks": checks})
+    return {"status": "ready", "checks": checks, "version": settings.version}

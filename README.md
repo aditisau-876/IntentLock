@@ -1,258 +1,733 @@
-# IntentLock — AI Coding Agent Requirement Verifier
+# IntentLock – AI-Powered Requirement Verification Platform
 
-**IntentLock answers:** “Does this code satisfy what the developer originally requested, and where is the evidence?”
+## Overview
 
-It converts a natural-language request into testable acceptance criteria, inspects an uploaded repository, links criteria to code and tests, runs selected tests in an isolated runner, and produces an evidence-based report.
+**IntentLock** is an AI-powered developer assurance platform designed to verify whether a software application actually fulfils the requirements originally specified by the developer.
 
-## Product principles
+In modern software development, AI coding assistants can generate code quickly, but the generated implementation does not always satisfy the complete user requirements. Some functionalities may be partially implemented, important conditions may be missing, or tests may fail to validate the intended behaviour.
 
-- A criterion is `satisfied`, `partial`, `missing`, or `unverified`.
-- A missing test is not automatically proof that an implementation is missing.
-- AI may explain evidence, but it cannot invent evidence or override deterministic verification status.
-- Every evidence row is linked to an analysis run and a verification run. A later run does not overwrite the previous run's evidence.
-- Uploaded repositories are untrusted input. ZIP extraction is hardened and test execution is opt-in and isolated.
+IntentLock addresses this problem by analysing software requirements, examining the actual source code, identifying relevant tests, and generating evidence-based verification reports.
 
-## Current implementation
+Instead of simply checking whether code exists, IntentLock focuses on a more important question:
 
-### Core workflow
-- Natural-language requirement intake.
-- Deterministic acceptance-criteria compiler, with optional OpenAI-compatible LLM assistance.
-- Review, edit and approve acceptance criteria.
-- Secure ZIP upload with traversal, symlink, duplicate-path, size, expansion and compression-ratio checks.
-- Python AST analysis and basic JavaScript/TypeScript indexing.
-- Symbol, logic, test and execution evidence matching.
-- Traceability graph and evidence explorer data.
-- Selected pytest execution in a Docker runner (disabled by default).
-- Verification report, dashboard statistics, PDF and JSON export.
-- Per-user project isolation.
+**"Does the implemented software actually fulfil what was originally requested?"**
 
-### Supabase integration
-- **Supabase Auth** owns registration, password verification, sessions and token refresh. IntentLock does not store user passwords or issue its own login tokens.
-- **Supabase PostgreSQL** stores user profiles and all application records: projects, repository metadata and versions, requirements, criteria, analysis runs, symbols, evidence, test cases, executions and verification reports.
-- **Supabase Storage** stores original repository ZIP archives in a private bucket. The backend extracts a temporary working copy for analysis; it can restore that copy from Storage after a backend restart.
-- The frontend only calls the FastAPI backend. Supabase service-role credentials and the database password are backend-only secrets.
+It establishes traceability between requirements, acceptance criteria, source code, test cases and verification results, helping developers understand what has been implemented correctly and what still needs attention.
 
-## Architecture
+---
+
+## Problem Statement
+
+AI-assisted software development has significantly increased the speed of code generation. However, faster code generation does not necessarily guarantee correctness or completeness.
+
+Existing development workflows often rely on developers manually reviewing generated code and running tests. This can make it difficult to identify:
+
+- Requirements that have been overlooked.
+- Functionalities that are only partially implemented.
+- Missing or insufficient test coverage.
+- Tests that do not properly validate the requested behaviour.
+- Code that exists but does not provide meaningful functionality.
+- Gaps between the original requirements and the final implementation.
+
+IntentLock aims to bridge this gap by providing an automated, evidence-driven requirement verification workflow.
+
+---
+
+## Key Features
+
+### 1. Requirement Management
+
+- Accepts software requirements written in natural language.
+- Converts requirements into structured acceptance criteria.
+- Supports deterministic requirement compilation.
+- Provides optional LLM-assisted reasoning.
+- Allows developers to review, edit and approve generated acceptance criteria.
+
+### 2. Repository Upload and Management
+
+- Supports uploading project repositories as ZIP archives.
+- Maintains repository versions.
+- Stores original repository archives in private Supabase Storage.
+- Provides secure ZIP extraction.
+- Protects against path traversal, symbolic links, duplicate paths and decompression bombs.
+- Enforces configurable upload and extraction limits.
+
+### 3. Intelligent Source Code Analysis
+
+- Analyses uploaded source code.
+- Extracts functions, classes, methods and other relevant code symbols.
+- Performs Python AST-based analysis.
+- Provides JavaScript and TypeScript source indexing.
+- Identifies potential placeholder implementations and superficial code.
+- Detects relevant tests and their associated source files.
+- Generates structured code analysis results.
+
+### 4. Requirement-to-Code Traceability
+
+- Connects acceptance criteria with relevant source code.
+- Identifies implementation evidence.
+- Maps test cases to acceptance criteria.
+- Displays relationships between requirements, code symbols and tests.
+- Provides confidence-based evidence matching.
+- Helps developers identify implementation gaps.
+
+### 5. Automated Test Execution
+
+- Supports selected pytest test execution.
+- Provides Docker-based isolated test execution.
+- Applies execution timeouts and resource limits.
+- Captures test results, errors and execution information.
+- Maintains test execution history.
+
+### 6. Evidence-Based Verification
+
+IntentLock evaluates each acceptance criterion using four verification statuses:
+
+| Status | Meaning |
+|---|---|
+| Satisfied | Sufficient evidence indicates that the criterion is implemented. |
+| Partial | Some aspects are implemented, but the available evidence is incomplete. |
+| Missing | The required implementation could not be identified. |
+| Unverified | Available evidence is insufficient to make a reliable determination. |
+
+Verification considers implementation evidence, test evidence and execution results.
+
+A missing test alone does not automatically mean that an implementation is missing.
+
+### 7. Traceability Graph
+
+- Visualises relationships between requirements, acceptance criteria, source code and tests.
+- Helps developers navigate implementation dependencies.
+- Provides a structured view of requirement coverage.
+- Makes verification results easier to understand.
+
+### 8. Verification Reports
+
+- Generates structured verification reports.
+- Provides requirement-wise verification results.
+- Displays supporting evidence and identified gaps.
+- Maintains historical verification runs.
+- Supports PDF and JSON report exports.
+- Provides project-level verification statistics.
+
+### 9. Authentication and Security
+
+- User registration and login through Supabase Authentication.
+- Session management and token refresh.
+- Password recovery and reset workflows.
+- Database-backed authentication throttling.
+- Secure password handling through Supabase Auth.
+- User-specific project access and isolation.
+- Protected repository storage.
+- Security headers and application readiness checks.
+
+---
+
+## Technology Stack
+
+### Frontend
+- React.js
+- Vite
+- JavaScript
+- CSS
+- React Flow
+- Lucide React
+
+### Backend
+- Python
+- FastAPI
+- SQLAlchemy
+- Pydantic
+- Uvicorn
+
+### Database and Authentication
+- Supabase PostgreSQL
+- Supabase Authentication
+- Supabase Storage
+- Psycopg
+- Alembic
+
+### Code Analysis and Verification
+- Python AST
+- JavaScript/TypeScript source analysis
+- Custom requirement compiler
+- Evidence-based matching engine
+- Traceability engine
+- Automated verification engine
+
+### Testing and Execution
+- Pytest
+- Docker
+- Isolated test execution environment
+
+### Optional AI Integration
+- OpenAI-compatible LLM API
+- LLM-assisted requirement interpretation and reasoning
+
+---
+
+## System Architecture
+
+IntentLock follows a modular frontend-backend architecture.
 
 ```text
-React + Vite frontend
-        |
-        | HTTPS + Supabase access token
-        v
-FastAPI backend ----------------------> Supabase Auth
-        |                                  (signup/login/refresh/logout)
-        |
-        +---- SQLAlchemy + psycopg -----> Supabase PostgreSQL
-        |                                  (profiles + IntentLock records)
-        |
-        +---- private Storage API ------> Supabase Storage
-        |                                  (original repository ZIPs)
-        |
-        +---- isolated Docker runner --> selected pytest tests
-        |
-        +---- compiler / AST analyzer / traceability / verifier / reports
+                 DEVELOPER
+                     |
+                     |
+                     v
+             REACT FRONTEND
+                (Vite)
+                     |
+                     |
+              FASTAPI BACKEND
+                     |
+       +-------------+-------------+
+       |             |             |
+       v             v             v
+  REQUIREMENT    CODE ANALYSIS   AUTHENTICATION
+   COMPILER        ENGINE          SERVICE
+       |             |             |
+       v             v             v
+  ACCEPTANCE     SOURCE CODE     SUPABASE
+   CRITERIA       ANALYSIS         AUTH
+       |             |
+       +------+------+
+              |
+              v
+       TRACEABILITY ENGINE
+              |
+              v
+       EVIDENCE MATCHING
+              |
+              v
+       TEST EXECUTION
+          (DOCKER)
+              |
+              v
+       VERIFICATION ENGINE
+              |
+              v
+       REPORT GENERATION
+              |
+       +------+------+
+       |             |
+       v             v
+   PDF REPORT    JSON REPORT
 ```
 
-## 1. Create and configure Supabase
+Supabase PostgreSQL stores application data, while Supabase Storage maintains original repository archives in a private storage bucket.
 
-Create a Supabase project. In **Project Settings → API**, copy:
-- Project URL.
-- Publishable key (or legacy anon key).
-- Secret/service-role key. This key is used only by the backend for private Storage operations. Never put it in the frontend or commit it.
+---
 
-In **Project Settings → Database**, copy a PostgreSQL connection string. Prefer the Session pooler for a long-running FastAPI service; use the exact host, port and username Supabase displays. Convert the URL to SQLAlchemy's psycopg form:
+## How IntentLock Works
+
+The platform follows a structured verification workflow.
+
+**Step 1 – Create an Account**
+
+The developer registers or signs in using the authentication system.
+
+**Step 2 – Create a Project**
+
+A new project is created with its name and description.
+
+**Step 3 – Submit Requirements**
+
+The developer provides the original software requirement in natural language.
+
+**Step 4 – Generate Acceptance Criteria**
+
+IntentLock analyses the requirement and converts it into smaller, structured and testable acceptance criteria.
+
+**Step 5 – Review Acceptance Criteria**
+
+The developer reviews, modifies and approves the generated criteria.
+
+**Step 6 – Upload the Repository**
+
+The developer uploads the application source code as a ZIP archive.
+
+**Step 7 – Analyse Source Code**
+
+IntentLock extracts and analyses the repository to identify relevant files, functions, classes, implementation logic and tests.
+
+**Step 8 – Establish Traceability**
+
+The system connects acceptance criteria with relevant implementation evidence and test cases.
+
+**Step 9 – Execute Tests**
+
+Selected tests can be executed in an isolated Docker environment.
+
+**Step 10 – Verify Requirements**
+
+IntentLock evaluates the collected evidence and assigns a verification status to each acceptance criterion.
+
+**Step 11 – Generate Reports**
+
+The developer can review the verification dashboard, traceability information, evidence and detailed reports, and export the results.
+
+---
+
+## Project Structure
 
 ```text
-postgresql+psycopg://USER:PASSWORD@HOST:PORT/postgres?sslmode=require
+IntentLock/
+│
+├── backend/
+│   ├── app/
+│   │   ├── routers/
+│   │   ├── security/
+│   │   ├── services/
+│   │   ├── config.py
+│   │   ├── db.py
+│   │   ├── deps.py
+│   │   ├── errors.py
+│   │   ├── main.py
+│   │   ├── models.py
+│   │   └── schemas.py
+│   │
+│   ├── migrations/
+│   ├── sandbox/
+│   ├── tests/
+│   ├── .env.example
+│   ├── alembic.ini
+│   ├── Dockerfile
+│   └── requirements.txt
+│
+├── frontend/
+│   ├── src/
+│   │   ├── App.jsx
+│   │   ├── main.jsx
+│   │   ├── index.css
+│   │   └── lib/
+│   │       └── api.js
+│   │
+│   ├── .env.example
+│   ├── package.json
+│   └── vite.config.js
+│
+├── benchmarks/
+│   ├── corrected/
+│   ├── incomplete/
+│   └── build_benchmark_zips.py
+│
+├── sample-project/
+│
+├── supabase/
+│   └── setup.sql
+│
+├── docker-compose.yml
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
+└── README.md
 ```
 
-URL-encode special characters in the database password (`@`, `#`, `/`, `?`, `%`, etc.).
+---
 
-### Create the private repository bucket
+## Installation and Setup
 
-Open **SQL Editor** in Supabase and run:
+### Prerequisites
+
+Install the following before running the application:
+
+- Python 3.10 or later.
+- Node.js and npm.
+- Git.
+- Docker Desktop (for isolated test execution).
+- A Supabase account and project.
+
+### 1. Clone the Repository
+
+```bash
+git clone YOUR_REPOSITORY_URL
+cd IntentLock
+```
+
+### 2. Configure Supabase
+
+Create a project in Supabase.
+
+You will need:
+
+- Supabase Project URL.
+- Supabase Publishable Key or Anon Key.
+- Supabase Service Role Key.
+- PostgreSQL Database Connection String.
+
+Create a private storage bucket named:
+
+```text
+intentlock-repositories
+```
+
+The bucket must remain private.
+
+You can create it through the Supabase Storage dashboard or execute the following SQL in the Supabase SQL Editor:
 
 ```sql
-insert into storage.buckets (id, name, public)
-values ('intentlock-repositories', 'intentlock-repositories', false)
-on conflict (id) do update set public = false;
+INSERT INTO storage.buckets (id, name, public)
+VALUES (
+    'intentlock-repositories',
+    'intentlock-repositories',
+    false
+)
+ON CONFLICT (id)
+DO UPDATE SET public = false;
 ```
 
-The backend accesses this bucket with the service-role key after it has checked the authenticated user's project ownership. Do not make this bucket public.
+### 3. Backend Setup
 
-### Authentication settings
+Open a terminal and navigate to the backend directory.
 
-In **Authentication → URL Configuration**, set your deployed frontend URL as the Site URL and add local and deployed callback URLs to Redirect URLs if you later enable email links. Email confirmation can remain enabled. If enabled, the UI tells a new user to confirm their email before signing in. For a controlled hackathon demo, you may disable email confirmation in Supabase Auth settings, but do not disable password security.
+```bash
+cd backend
+```
 
-## 2. Backend setup (Windows PowerShell)
+Create a Python virtual environment:
+
+```bash
+python -m venv .venv
+```
+
+Activate the environment.
+
+**Windows PowerShell:**
 
 ```powershell
-cd backend
-python -m venv .venv
 .venv\Scripts\Activate.ps1
+```
+
+**Linux / macOS:**
+
+```bash
+source .venv/bin/activate
+```
+
+Install the dependencies:
+
+```bash
 pip install -r requirements.txt
+```
+
+Create the environment configuration file.
+
+**Windows:**
+
+```powershell
 Copy-Item .env.example .env
 ```
 
-Edit `backend/.env` and fill these values:
+**Linux / macOS:**
+
+```bash
+cp .env.example .env
+```
+
+Open `backend/.env` and configure the following:
 
 ```env
 SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
-SUPABASE_ANON_KEY=YOUR_SUPABASE_PUBLISHABLE_OR_ANON_KEY
+SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_KEY
 SUPABASE_SERVICE_ROLE_KEY=YOUR_SUPABASE_SERVICE_ROLE_KEY
+
 SUPABASE_STORAGE_BUCKET=intentlock-repositories
 SUPABASE_STORAGE_REQUIRED=true
 
-DATABASE_URL=postgresql+psycopg://postgres.PROJECT_REF:URL_ENCODED_DB_PASSWORD@YOUR_POOLER_HOST:5432/postgres?sslmode=require
-AUTO_CREATE_SCHEMA=true
+DATABASE_URL=postgresql+psycopg://YOUR_DATABASE_USER:YOUR_PASSWORD@YOUR_DATABASE_HOST:5432/postgres?sslmode=require
+
 AUTH_ENABLED=true
-ENVIRONMENT=production
-CORS_ORIGINS=http://localhost:5173,https://YOUR-FRONTEND.vercel.app
+AUTO_CREATE_SCHEMA=false
+ENVIRONMENT=development
+
+CORS_ORIGINS=http://localhost:5173
 ```
 
-Keep the optional LLM values blank if you want the deterministic local compiler:
+Keep all credentials private. Never commit your `.env` file or expose the Supabase Service Role Key in frontend code.
 
-```env
-LLM_BASE_URL=
-LLM_API_KEY=
-LLM_MODEL=
+### 4. Database Migration
+
+From the backend directory, execute:
+
+```bash
+alembic upgrade head
 ```
 
-On first startup, SQLAlchemy creates the IntentLock application tables in the Supabase database when `AUTO_CREATE_SCHEMA=true`. This is a fresh-schema bootstrap, not a general-purpose schema migration system; back up the database before applying future model changes.
+This applies the database schema migrations.
 
-Run the backend:
+### 5. Start the Backend
 
-```powershell
+Run:
+
+```bash
 uvicorn app.main:app --reload --port 8000
 ```
 
-Open `http://127.0.0.1:8000/docs` and check `/health`. `/api/meta` reports the configured auth, database and repository-storage providers.
+The backend will be available at:
 
-> Production mode deliberately refuses to start if `DATABASE_URL` is SQLite, Supabase Auth is not configured, or required Supabase Storage is missing.
+```text
+http://127.0.0.1:8000
+```
 
-## 3. Frontend setup
+FastAPI API documentation:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+Health check:
+
+```text
+http://127.0.0.1:8000/health
+```
+
+---
+
+## Frontend Setup
+
+Open a separate terminal.
+
+Navigate to the frontend directory:
+
+```bash
+cd frontend
+```
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Create the frontend environment file.
+
+**Windows:**
 
 ```powershell
-cd frontend
-npm install
 Copy-Item .env.example .env
 ```
 
-Set `frontend/.env`:
+**Linux / macOS:**
+
+```bash
+cp .env.example .env
+```
+
+Configure `frontend/.env`:
 
 ```env
 VITE_API_URL=http://localhost:8000
 ```
 
-Then:
+Start the frontend:
 
-```powershell
+```bash
 npm run dev
 ```
 
-Open `http://localhost:5173`. The frontend keeps the short-lived access token and rotating refresh token in `sessionStorage`; it refreshes the session through the backend when an API request receives an expired-token response. The backend validates every bearer token against Supabase Auth.
+Open the application in your browser:
 
-## 4. Database and data ownership
-
-The database includes the full workflow rather than only a users table:
-
-- `users` — minimal profile mirror keyed by the Supabase Auth UUID; no password hash.
-- `projects` — owner, name and description.
-- `repositories` / `repository_versions` — repository metadata and Storage object path.
-- `requirements` / `criteria` — original request and acceptance criteria.
-- `analysis_runs` / `code_symbols` / `test_cases` — parsed repository inventory.
-- `evidence` — source path, line range, explanation, confidence, analysis run and verification run.
-- `test_criterion_links` / `test_executions` / `test_results` — test mapping and execution history.
-- `verification_runs` — immutable per-run summary snapshots.
-
-The backend scopes project queries by the authenticated Supabase user ID. A user cannot read, update, upload to or delete another user's project by guessing its ID.
-
-## 5. Repository upload and safe test execution
-
-Repository ZIPs are stored in the private Supabase Storage bucket. A temporary extracted copy is used by the analyzer and runner. If the backend restarts and the extracted directory is gone, IntentLock downloads the original ZIP from Storage and re-runs safe extraction.
-
-Docker test execution is disabled by default:
-
-```env
-ENABLE_DOCKER_TESTS=false
+```text
+http://localhost:5173
 ```
 
-For local controlled testing only, build the runner image from the repository root:
+The frontend communicates with the FastAPI backend for application operations and authentication.
 
-```powershell
+---
+
+## Running Automated Tests
+
+Navigate to the backend directory and activate the virtual environment.
+
+Run the complete backend test suite:
+
+```bash
+pytest -v
+```
+
+To execute a specific test file:
+
+```bash
+pytest tests/test_api_flow.py -v
+```
+
+To run tests with coverage, install pytest-cov and execute:
+
+```bash
+pip install pytest-cov
+pytest --cov=app --cov-report=term-missing
+```
+
+The automated tests cover authentication, requirement compilation, repository uploads, archive security, analysis, verification, reporting and test execution.
+
+---
+
+## Docker Test Execution
+
+IntentLock supports isolated test execution using Docker.
+
+Build the test-runner image from the project root:
+
+```bash
 docker build -t intentlock-test-runner:local -f backend/sandbox/Dockerfile backend/sandbox
 ```
 
-Then set `ENABLE_DOCKER_TESTS=true` in the backend environment and restart. The runner disables network access, uses a read-only root filesystem, mounts the source repository read-only, and applies CPU, memory, PID and time limits. Do not expose a Docker socket to an untrusted public multi-tenant deployment. For a public product, move execution to a dedicated isolated worker/VM.
+Configure the backend environment:
 
-## 6. Benchmarks and end-to-end demo
-
-Build the benchmark ZIPs from the project root:
-
-```powershell
-python benchmarks/build_benchmark_zips.py
+```env
+ENABLE_DOCKER_TESTS=true
+DOCKER_IMAGE=intentlock-test-runner:local
+TEST_TIMEOUT_SECONDS=120
+TEST_MEMORY_LIMIT=512m
+TEST_CPU_LIMIT=1
 ```
 
-Use this requirement:
+Restart the backend after changing the configuration.
+
+The execution environment applies restrictions such as disabled network access, read-only filesystem settings, resource limits and execution timeouts.
+
+---
+
+## Sample Demonstration
+
+IntentLock includes sample projects and benchmark repositories that demonstrate requirement verification.
+
+A sample requirement is:
 
 > Implement a password reset feature with email verification, token expiration, single-use reset tokens and secure password hashing.
 
-Then:
-1. Create a project.
-2. Submit the requirement.
-3. Compile acceptance criteria.
+To demonstrate the platform:
+
+1. Create a new project.
+2. Submit the password reset requirement.
+3. Generate acceptance criteria.
 4. Review and approve the criteria.
-5. Upload `benchmarks/dist/incomplete.zip`.
-6. Analyze and verify; inspect missing/partial/unverified criteria and evidence.
-7. Upload `benchmarks/dist/corrected.zip` as a new repository version.
-8. Analyze and verify again.
-9. Compare the reports and export PDF/JSON.
+5. Upload the incomplete benchmark repository.
+6. Run source code analysis.
+7. Execute selected tests.
+8. Generate a verification report.
+9. Upload the corrected benchmark repository as a new version.
+10. Analyse and verify again.
+11. Compare the verification results.
 
-## 7. API overview
+This demonstrates how IntentLock identifies gaps between requested functionality and implemented functionality.
 
-- `POST /api/auth/register`, `/login`, `/refresh`, `/logout`; `GET /api/auth/me`, `/session`.
-- `POST /api/projects`; `GET/PATCH/DELETE /api/projects/{id}`.
-- `POST /api/projects/{id}/requirements`; compile and manage criteria.
-- `POST /api/projects/{id}/repository`; list repository versions.
-- `POST /api/projects/{id}/analyze`; inspect symbols and tests.
-- `POST /api/projects/{id}/verify`; `GET /api/projects/{id}/verification-runs`, `/traceability` and `/graph`.
-- `GET /api/projects/{id}/report`; export JSON and PDF.
-- `POST /api/projects/{id}/tests/run`; inspect selected test execution history.
-- `GET /health`; `GET /api/meta`; `GET /api/dashboard`.
+---
 
-## 8. Deployment (Render + Vercel)
+## API Overview
 
-### Render backend
-- Create a Python Web Service pointing to the repository.
-- Root directory: `backend`.
-- Build command: `pip install -r requirements.txt`.
-- Start command: `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
-- Add every Supabase and application variable from `backend/.env` to Render Environment. Do not upload `.env` to Git.
-- Set `ENVIRONMENT=production`, `AUTH_ENABLED=true`, `AUTO_CREATE_SCHEMA=true`, and `SUPABASE_STORAGE_REQUIRED=true`. The local `.env.example` uses `ENVIRONMENT=development`; override it on Render.
-- Set `CORS_ORIGINS` to the exact Vercel frontend origin (comma-separated if you also need localhost).
-- Keep `ENABLE_DOCKER_TESTS=false` on the public web service unless you have deployed a dedicated isolated runner.
+The backend exposes REST APIs through FastAPI.
 
-### Vercel frontend
-- Import the repository and set Root Directory to `frontend`.
-- Build command: `npm run build`.
-- Output directory: `dist`.
-- Add `VITE_API_URL=https://YOUR-RENDER-SERVICE.onrender.com`.
-- Redeploy after changing environment variables.
+| Module | Endpoint | Description |
+|---|---|---|
+| Authentication | `/api/auth/register` | Register a user |
+| Authentication | `/api/auth/login` | User login |
+| Authentication | `/api/auth/refresh` | Refresh authentication session |
+| Authentication | `/api/auth/logout` | User logout |
+| Projects | `/api/projects` | Create and manage projects |
+| Requirements | `/api/projects/{id}/requirements` | Manage requirements |
+| Repository | `/api/projects/{id}/repository` | Upload and retrieve repositories |
+| Analysis | `/api/projects/{id}/analyze` | Analyse source code |
+| Verification | `/api/projects/{id}/verify` | Verify acceptance criteria |
+| Traceability | `/api/projects/{id}/traceability` | Retrieve traceability information |
+| Graph | `/api/projects/{id}/graph` | Retrieve traceability graph |
+| Tests | `/api/projects/{id}/tests/run` | Execute selected tests |
+| Reports | `/api/projects/{id}/report` | Retrieve verification report |
+| Dashboard | `/api/dashboard` | Retrieve dashboard statistics |
 
-### Secret handling
-- Never add `.env`, database passwords, Supabase service-role keys or LLM API keys to Git.
-- Only the public Supabase key may be used in browser code; this project does not need a Supabase browser client because all application data access goes through FastAPI.
-- Rotate any secret that was accidentally committed or shared.
+Additional API documentation is available through Swagger UI at `/docs`.
 
-## 9. Existing local SQLite data
+---
 
-The application now requires `DATABASE_URL` and is configured to use Supabase PostgreSQL; SQLite is used only by the isolated automated test fixture. The new deployment is designed for a fresh Supabase database. Existing local SQLite test accounts are not copied into Supabase Auth because Supabase owns password credentials and the old password hashes are not portable as Supabase passwords. Create a new account in the upgraded application. Existing local projects and reports also remain in the old SQLite file unless you explicitly migrate them; do not delete that file until you have decided whether any local demo data needs to be retained.
+## Deployment
 
-## 10. Known limitations
+IntentLock can be deployed using separate frontend and backend hosting services.
 
-- Python receives the deepest AST analysis. JavaScript/TypeScript receive basic indexing and heuristic matching.
-- Static analysis is not formal proof of runtime correctness.
-- A missing test is not proof of a missing implementation.
-- LLM explanations are narrative only and cannot change deterministic status.
-- Selected pytest execution is Docker-only and opt-in; the hosted API should not execute untrusted source directly.
-- Supabase schema auto-creation is intended for a new project. Use controlled migrations and backups for future schema evolution.
+### Backend Deployment – Render
+
+1. Create a new Web Service on Render.
+2. Connect your GitHub repository.
+3. Set the root directory to `backend`.
+4. Configure the build command:
+
+```bash
+pip install -r requirements.txt && alembic upgrade head
+```
+
+5. Configure the start command:
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port $PORT
+```
+
+6. Add the required Supabase and application environment variables in Render.
+7. Configure the production CORS origin to match the frontend URL.
+
+### Frontend Deployment – Vercel
+
+1. Import the GitHub repository into Vercel.
+2. Set the root directory to `frontend`.
+3. Set the build command:
+
+```bash
+npm run build
+```
+
+4. Set the output directory:
+
+```text
+dist
+```
+
+5. Configure the environment variable:
+
+```env
+VITE_API_URL=https://YOUR-BACKEND-URL
+```
+
+6. Deploy the application.
+
+Ensure that the backend CORS configuration allows requests from the deployed frontend domain.
+
+---
+
+## Security Considerations
+
+IntentLock is designed with security in mind.
+
+- Supabase manages user authentication and password credentials.
+- Application data is isolated by authenticated user ownership.
+- Repository archives are stored in private storage.
+- ZIP uploads are validated before extraction.
+- File traversal and symbolic link attacks are rejected.
+- Upload size and extraction limits prevent resource exhaustion.
+- Authentication requests are protected by throttling.
+- Database credentials and service-role keys remain on the backend.
+- Docker execution applies isolation and resource restrictions.
+- Database schema changes are managed through Alembic migrations.
+
+---
+
+## Future Scope
+
+IntentLock provides a foundation for more advanced software verification capabilities, including:
+
+- Deeper multi-language static analysis.
+- More advanced semantic code understanding.
+- Expanded automated test framework support.
+- Improved AI-assisted requirement reasoning.
+- Enhanced visual traceability and dependency analysis.
+- Integration with AI coding assistants and development environments.
+- Continuous verification within CI/CD pipelines.
+
+---
+
+## Project Objective
+
+The primary objective of IntentLock is to make AI-assisted software development more reliable, transparent and accountable.
+
+By connecting natural-language requirements with actual implementation evidence and test results, IntentLock helps developers move beyond simply generating code towards verifying whether the generated software genuinely fulfils its intended purpose.
+
+**IntentLock – Verify the Intent, Not Just the Code.**

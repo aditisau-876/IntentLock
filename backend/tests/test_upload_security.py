@@ -198,3 +198,41 @@ def test_upload_creates_a_new_version(auth_client):
     repository = auth_client.get(f"/api/projects/{project_id}/repository").json()
     assert repository["latest_version"]["version_number"] == 2
     assert len(repository["versions"]) == 2
+
+
+def test_version_retention_keeps_latest_three(auth_client):
+    project_id = auth_client.post("/api/projects", json={"name": "Retention test"}).json()["id"]
+    for value in range(4):
+        response = upload_repository(auth_client, project_id, make_zip({"a.py": f"x = {value}\n"}))
+        assert response.status_code == 201, response.text
+    versions = auth_client.get(f"/api/projects/{project_id}/repository/versions").json()
+    assert [item["version_number"] for item in versions] == [2, 3, 4]
+
+
+def test_failed_version_commit_cleans_new_archive_and_preserves_previous(auth_client, monkeypatch):
+    from sqlalchemy.orm import Session
+    from app.config import settings
+
+    project_id = auth_client.post("/api/projects", json={"name": "Commit rollback test"}).json()["id"]
+    first = upload_repository(auth_client, project_id, make_zip({"a.py": "x = 1\n"}))
+    assert first.status_code == 201
+
+    original_commit = Session.commit
+    failed = {"done": False}
+
+    def fail_once(self):
+        if not failed["done"]:
+            failed["done"] = True
+            raise RuntimeError("simulated database failure")
+        return original_commit(self)
+
+    monkeypatch.setattr(Session, "commit", fail_once)
+    second = upload_repository(auth_client, project_id, make_zip({"a.py": "x = 2\n"}))
+    assert second.status_code == 500
+    assert second.json()["code"] == "repository_commit_failed"
+    monkeypatch.setattr(Session, "commit", original_commit)
+
+    versions = auth_client.get(f"/api/projects/{project_id}/repository/versions").json()
+    assert [item["version_number"] for item in versions] == [1]
+    project_dir = Path(settings.upload_dir) / project_id / "v2"
+    assert not project_dir.exists()

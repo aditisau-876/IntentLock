@@ -52,7 +52,7 @@ def init_db() -> None:
     """
     from . import models  # noqa: F401  (register mappers)
 
-    Base.metadata.create_all(bind=engine)
+    Base.metadata.create_all(bind=engine, checkfirst=True)
     if engine.dialect.name == "postgresql":
         # IntentLock data is accessed through FastAPI only. Enable RLS on every
         # application table so Supabase anon/authenticated REST roles cannot

@@ -8,3 +8,6 @@ httpx>=0.27
 
 # Supabase PostgreSQL driver
 psycopg[binary]>=3.2,<4
+
+# Reviewed schema migration support
+alembic>=1.13,<2
