@@ -53,8 +53,15 @@ class Settings:
     version: str = "2.0.0"
     environment: str = "development"
 
-    database_url: str = "sqlite:///./intentlock.db"
+    database_url: str = ""
     auto_create_schema: bool = True
+
+    # Supabase Auth + PostgreSQL. Keep all secrets in backend environment only.
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
+    supabase_service_role_key: str = ""
+    supabase_storage_bucket: str = "intentlock-repositories"
+    supabase_storage_required: bool = False
 
     upload_dir: Path = field(default_factory=lambda: BACKEND_DIR / "uploads")
 
@@ -71,7 +78,6 @@ class Settings:
 
     # Auth
     auth_enabled: bool = True
-    session_ttl_hours: int = 24 * 7
 
     # LLM (optional; deterministic local fallback is always available)
     llm_base_url: str = ""
@@ -99,8 +105,13 @@ class Settings:
         self.app_name = _str("APP_NAME", "IntentLock API")
         self.version = _str("APP_VERSION", "2.0.0")
         self.environment = _str("ENVIRONMENT", "development")
-        self.database_url = _str("DATABASE_URL", "sqlite:///./intentlock.db")
+        self.database_url = _str("DATABASE_URL")
         self.auto_create_schema = _bool("AUTO_CREATE_SCHEMA", True)
+        self.supabase_url = _str("SUPABASE_URL").rstrip("/")
+        self.supabase_anon_key = _str("SUPABASE_ANON_KEY")
+        self.supabase_service_role_key = _str("SUPABASE_SERVICE_ROLE_KEY")
+        self.supabase_storage_bucket = _str("SUPABASE_STORAGE_BUCKET", "intentlock-repositories")
+        self.supabase_storage_required = _bool("SUPABASE_STORAGE_REQUIRED", False)
         self.upload_dir = _path("UPLOAD_DIR", BACKEND_DIR / "uploads")
 
         self.max_upload_bytes = _int("MAX_UPLOAD_MB", 30) * 1024 * 1024
@@ -113,7 +124,6 @@ class Settings:
         self.analysis_max_file_bytes = _int("ANALYSIS_MAX_FILE_MB", 1) * 1024 * 1024
 
         self.auth_enabled = _bool("AUTH_ENABLED", True)
-        self.session_ttl_hours = _int("SESSION_TTL_HOURS", 24 * 7)
 
         self.llm_base_url = _str("LLM_BASE_URL").rstrip("/")
         self.llm_api_key = _str("LLM_API_KEY")

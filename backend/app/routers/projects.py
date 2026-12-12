@@ -13,6 +13,7 @@ from ..db import get_db
 from ..deps import require_user, scoped_project
 from ..models import Criterion, Project, Repository, Requirement, User, utcnow
 from ..schemas import ProjectCreate, ProjectUpdate
+from ..services.supabase_storage import delete_archive
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
@@ -115,6 +116,11 @@ def delete_project(
     user: User | None = Depends(require_user),
 ) -> None:
     project = scoped_project(db, project_id, user)
+    repository = db.query(Repository).filter(Repository.project_id == project.id).first()
+    if repository:
+        for version in repository.versions:
+            if version.storage_path:
+                delete_archive(version.storage_path)
     db.delete(project)
     db.commit()
     shutil.rmtree(Path(settings.upload_dir) / project_id, ignore_errors=True)

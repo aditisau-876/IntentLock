@@ -1,25 +1,47 @@
-"""Request dependencies: authentication and project ownership."""
-
+"""Request dependencies: Supabase token verification and project ownership."""
 from __future__ import annotations
 
-from datetime import timedelta
-
-from fastapi import Depends, Request
 from sqlalchemy.orm import Session
+from fastapi import Depends, Request
 
 from .config import settings
 from .db import get_db
 from .errors import AuthError, ForbiddenError, NotFoundError
-from .models import Project, User, UserSession, utcnow
-from .security.passwords import hash_token
+from .models import Project, User
+from .services import supabase_auth
 
 
 def _extract_token(request: Request) -> str | None:
     header = request.headers.get("authorization") or ""
     if header.lower().startswith("bearer "):
-        token = header[7:].strip()
-        return token or None
+        return header[7:].strip() or None
     return None
+
+
+def sync_supabase_profile(db: Session, auth_user: dict) -> User:
+    user_id = str(auth_user.get("id") or "")
+    email = str(auth_user.get("email") or "").strip().lower()
+    if not user_id or not email:
+        raise AuthError("Supabase did not return a valid user identity.")
+    metadata = auth_user.get("user_metadata") or auth_user.get("user_metadata", {}) or {}
+    name = str(metadata.get("name") or metadata.get("full_name") or email.split("@")[0])[:120]
+    user = db.get(User, user_id)
+    changed = False
+    if user is None:
+        user = User(id=user_id, email=email, name=name)
+        db.add(user)
+        changed = True
+    else:
+        if user.email != email:
+            user.email = email
+            changed = True
+        if name and user.name != name:
+            user.name = name
+            changed = True
+    if changed:
+        db.commit()
+        db.refresh(user)
+    return user
 
 
 def get_current_user(request: Request, db: Session = Depends(get_db)) -> User | None:
@@ -28,21 +50,8 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User | 
     token = _extract_token(request)
     if not token:
         return None
-    session = (
-        db.query(UserSession)
-        .filter(UserSession.token_hash == hash_token(token))
-        .first()
-    )
-    if not session:
-        return None
-    if session.expires_at <= utcnow():
-        db.delete(session)
-        db.commit()
-        return None
-    if (utcnow() - session.last_used_at) > timedelta(minutes=5):
-        session.last_used_at = utcnow()
-        db.commit()
-    return db.get(User, session.user_id)
+    auth_user = supabase_auth.get_user(token)
+    return sync_supabase_profile(db, auth_user)
 
 
 def require_user(user: User | None = Depends(get_current_user)) -> User | None:
@@ -61,7 +70,6 @@ def scoped_project(db: Session, project_id: str, user: User | None) -> Project:
         query = query.filter(Project.user_id == user.id)
     project = query.first()
     if not project:
-        # Never reveal whether another user's project exists.
         raise NotFoundError("Project not found.")
     return project
 

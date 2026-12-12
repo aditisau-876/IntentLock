@@ -42,30 +42,12 @@ class User(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(120), default="")
-    password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     projects: Mapped[list["Project"]] = relationship(
         back_populates="owner", cascade="all, delete-orphan", passive_deletes=True
     )
-    sessions: Mapped[list["UserSession"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan", passive_deletes=True
-    )
 
-
-class UserSession(Base):
-    __tablename__ = "user_sessions"
-
-    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
-    user_id: Mapped[str] = mapped_column(
-        ForeignKey("users.id", ondelete="CASCADE"), index=True
-    )
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
-    last_used_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
-
-    user: Mapped[User] = relationship(back_populates="sessions")
 
 
 class Project(Base):
@@ -133,6 +115,7 @@ class RepositoryVersion(Base):
     version_number: Mapped[int] = mapped_column(Integer, default=1)
     filename: Mapped[str] = mapped_column(String(255))
     root_path: Mapped[str] = mapped_column(Text)
+    storage_path: Mapped[str | None] = mapped_column(String(700), nullable=True)
     archive_size: Mapped[int] = mapped_column(Integer, default=0)
     extracted_size: Mapped[int] = mapped_column(Integer, default=0)
     file_count: Mapped[int] = mapped_column(Integer, default=0)
@@ -277,9 +260,13 @@ class Evidence(Base):
     analysis_run_id: Mapped[str | None] = mapped_column(
         ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=True, index=True
     )
+    verification_run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("verification_runs.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     layer: Mapped[str] = mapped_column(String(20), default="symbol")
     evidence_type: Mapped[str] = mapped_column(String(40), default="function")
     file_path: Mapped[str] = mapped_column(Text, default="")
+    source_hash: Mapped[str] = mapped_column(String(64), default="")
     symbol_name: Mapped[str] = mapped_column(String(255), default="")
     line_start: Mapped[int] = mapped_column(Integer, default=1)
     line_end: Mapped[int] = mapped_column(Integer, default=1)
@@ -391,7 +378,7 @@ class TestResult(Base):
 
 
 class VerificationReport(Base):
-    __tablename__ = "verification_reports"
+    __tablename__ = "verification_runs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     project_id: Mapped[str] = mapped_column(

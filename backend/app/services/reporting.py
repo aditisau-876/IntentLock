@@ -112,8 +112,15 @@ def build_report(db: Session, project: Project) -> dict:
     implemented = tested = satisfied = 0
     counts = {STATUS_SATISFIED: 0, STATUS_PARTIAL: 0, STATUS_MISSING: 0, STATUS_UNVERIFIED: 0}
 
+    latest_verification = (
+        db.query(VerificationReport)
+        .filter(VerificationReport.project_id == project.id)
+        .order_by(VerificationReport.created_at.desc())
+        .first()
+    )
     for criterion in criteria:
-        evidence = list(criterion.evidence)
+        evidence = [item for item in criterion.evidence
+                    if latest_verification and item.verification_run_id == latest_verification.id]
         has_implementation = any(
             item.layer == "logic" and item.evidence_type != "negative" for item in evidence
         )
@@ -191,6 +198,9 @@ def build_report(db: Session, project: Project) -> dict:
                 "line_references": [
                     {
                         "file_path": item.file_path,
+                        "source_hash": item.source_hash,
+                        "analysis_run_id": item.analysis_run_id,
+                        "verification_run_id": item.verification_run_id,
                         "symbol_name": item.symbol_name,
                         "line_start": item.line_start,
                         "line_end": item.line_end,
@@ -203,6 +213,9 @@ def build_report(db: Session, project: Project) -> dict:
                         "layer": item.layer,
                         "type": item.evidence_type,
                         "file_path": item.file_path,
+                        "source_hash": item.source_hash,
+                        "analysis_run_id": item.analysis_run_id,
+                        "verification_run_id": item.verification_run_id,
                         "symbol_name": item.symbol_name,
                         "line_start": item.line_start,
                         "line_end": item.line_end,

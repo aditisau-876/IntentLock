@@ -20,6 +20,9 @@ TEMP_ROOT = Path(tempfile.mkdtemp(prefix="intentlock-tests-"))
 os.environ["DATABASE_URL"] = f"sqlite:///{(TEMP_ROOT / 'test.db').as_posix()}"
 os.environ["UPLOAD_DIR"] = str(TEMP_ROOT / "uploads")
 os.environ["AUTH_ENABLED"] = "true"
+os.environ["SUPABASE_URL"] = "https://unit-test.supabase.co"
+os.environ["SUPABASE_ANON_KEY"] = "unit-test-anon-key"
+os.environ["SUPABASE_SERVICE_ROLE_KEY"] = ""
 os.environ["AUTO_CREATE_SCHEMA"] = "true"
 os.environ["ENABLE_DOCKER_TESTS"] = "false"
 os.environ["LLM_BASE_URL"] = ""
@@ -31,6 +34,54 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app.db import SessionLocal, engine, init_db  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services import supabase_auth  # noqa: E402
+from app.errors import AuthError, ConflictError  # noqa: E402
+
+_FAKE_USERS = {}
+_FAKE_TOKENS = {}
+
+def _fake_signup(email: str, password: str, name: str):
+    if email in _FAKE_USERS:
+        raise ConflictError("An account with this email already exists.")
+    user = {"id": str(uuid.uuid4()), "email": email, "user_metadata": {"name": name}}
+    _FAKE_USERS[email] = {"password": password, "user": user}
+    token = uuid.uuid4().hex
+    _FAKE_TOKENS[token] = user
+    return {"token": token, "refresh_token": f"refresh-{user['id']}", "expires_at": int(__import__("time").time()) + 3600, "user": user}
+
+def _fake_signin(email: str, password: str):
+    record = _FAKE_USERS.get(email)
+    if not record or record["password"] != password:
+        raise AuthError("Incorrect email or password.")
+    token = uuid.uuid4().hex
+    _FAKE_TOKENS[token] = record["user"]
+    return {"token": token, "refresh_token": f"refresh-{record['user']['id']}", "expires_at": int(__import__("time").time()) + 3600, "user": record["user"]}
+
+def _fake_refresh(refresh_token: str):
+    # Tests use a stable opaque refresh token paired with each access token.
+    for token, user in list(_FAKE_TOKENS.items()):
+        if refresh_token == f"refresh-{user['id']}":
+            next_token = uuid.uuid4().hex
+            _FAKE_TOKENS[next_token] = user
+            return {"token": next_token, "refresh_token": refresh_token, "expires_at": int(__import__("time").time()) + 3600, "user": user}
+    raise AuthError("Invalid refresh token.")
+
+def _fake_get_user(token: str):
+    if token not in _FAKE_TOKENS:
+        raise AuthError("Invalid or expired Supabase session.")
+    return _FAKE_TOKENS[token]
+
+def _fake_signout(token: str):
+    _FAKE_TOKENS.pop(token, None)
+
+@pytest.fixture(autouse=True)
+def _mock_supabase_auth(monkeypatch):
+    _FAKE_USERS.clear(); _FAKE_TOKENS.clear()
+    monkeypatch.setattr(supabase_auth, "signup", _fake_signup)
+    monkeypatch.setattr(supabase_auth, "signin", _fake_signin)
+    monkeypatch.setattr(supabase_auth, "get_user", _fake_get_user)
+    monkeypatch.setattr(supabase_auth, "refresh", _fake_refresh)
+    monkeypatch.setattr(supabase_auth, "signout", _fake_signout)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BENCHMARKS = REPO_ROOT / "benchmarks"

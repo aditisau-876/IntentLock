@@ -14,6 +14,7 @@ from ..models import (
     Project,
     Requirement,
     TestCriterionLink,
+    VerificationReport,
     User,
     utcnow,
 )
@@ -87,7 +88,13 @@ def _get_criterion(db: Session, project: Project, criterion_id: str) -> Criterio
 
 def _invalidate(db: Session, criterion: Criterion) -> None:
     """Discard evidence that no longer applies after a criterion is edited."""
-    db.query(Evidence).filter(Evidence.criterion_id == criterion.id).delete()
+    # Keep previous evidence attached to its historical verification run. A new
+    # empty snapshot becomes current until the edited criterion is re-verified.
+    db.add(VerificationReport(
+        project_id=criterion.requirement.project_id,
+        summary={},
+        payload={"state": "invalidated", "reason": "criterion_edited", "criterion_id": criterion.id},
+    ))
     criterion.status = "unverified"
     criterion.confidence = 0.0
     criterion.reason = "The criterion was edited, so previous evidence no longer applies."

@@ -7,7 +7,7 @@ import {
   ShieldCheck, Sparkles, Terminal, UploadCloud, UserRound, X, Play, LockKeyhole,
   FolderKanban, ListChecks, BarChart3
 } from "lucide-react";
-import { api, download, getToken, setToken } from "./lib/api";
+import { api, download, getToken, setToken, setRefreshToken } from "./lib/api";
 import ReactFlow, { Background, Controls, MiniMap } from "reactflow";
 import "reactflow/dist/style.css";
 
@@ -53,11 +53,13 @@ function AuthScreen({onAuthenticated}) {
   const [name,setName] = useState("");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
+  const [success,setSuccess] = useState("");
   async function submit(e) {
-    e.preventDefault(); setError(""); setBusy(true);
+    e.preventDefault(); setError(""); setSuccess(""); setBusy(true);
     try {
       const data = await api(`/api/auth/${mode}`, {method:"POST",body:{email,password,...(mode==="register"?{name}:{})}});
-      setToken(data.token); onAuthenticated(data.user);
+      if (!data.token) { setSuccess("Account created. Please confirm your email using the link Supabase sent, then sign in."); return; }
+      setToken(data.token); setRefreshToken(data.refresh_token); onAuthenticated(data.user);
     } catch(err) { setError(err.message); } finally { setBusy(false); }
   }
   return <div className="auth-screen">
@@ -70,9 +72,10 @@ function AuthScreen({onAuthenticated}) {
         <Field label="Email address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field>
         <Field label="Password" hint={mode==="register"?"Use at least 8 characters.":null}><input type="password" required minLength={mode==="register"?8:1} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></Field>
         {error && <div className="alert error"><AlertCircle size={16}/>{error}</div>}
+        {success && <div className="alert success"><CheckCircle2 size={16}/>{success}</div>}
         <Button type="submit" loading={busy}>{mode==="login"?"Sign in":"Create account"} <ArrowRight size={16}/></Button>
       </form>
-      <p className="auth-switch">{mode==="login"?"New to IntentLock?":"Already have an account?"} <button onClick={()=>{setMode(mode==="login"?"register":"login");setError("");}}>{mode==="login"?"Create account":"Sign in"}</button></p>
+      <p className="auth-switch">{mode==="login"?"New to IntentLock?":"Already have an account?"} <button onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setSuccess("");}}>{mode==="login"?"Create account":"Sign in"}</button></p>
       <div className="auth-foot"><LockKeyhole size={13}/> Your projects are isolated to your account.</div>
     </div>
   </div>;

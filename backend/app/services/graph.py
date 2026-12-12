@@ -7,7 +7,7 @@ from collections import defaultdict
 
 from sqlalchemy.orm import Session
 
-from ..models import Criterion, Evidence, Project, Requirement, TestCase, TestCriterionLink
+from ..models import Criterion, Evidence, Project, Requirement, TestCase, TestCriterionLink, VerificationReport
 from .matching import VERIFYING_TEST_THRESHOLD
 
 MAX_NODES = 400
@@ -77,10 +77,13 @@ def build_graph(db: Session, project: Project) -> dict:
         )
 
     evidence_by_criterion: dict[str, list[Evidence]] = defaultdict(list)
-    if criterion_ids:
+    latest_verification = (db.query(VerificationReport)
+        .filter(VerificationReport.project_id == project.id)
+        .order_by(VerificationReport.created_at.desc()).first())
+    if criterion_ids and latest_verification:
         for item in (
             db.query(Evidence)
-            .filter(Evidence.criterion_id.in_(criterion_ids))
+            .filter(Evidence.criterion_id.in_(criterion_ids), Evidence.verification_run_id == latest_verification.id)
             .order_by(Evidence.confidence.desc())
             .all()
         ):
@@ -132,6 +135,8 @@ def build_graph(db: Session, project: Project) -> dict:
                     2,
                     {
                         "file_path": item.file_path,
+                        "source_hash": item.source_hash,
+                        "verification_run_id": item.verification_run_id,
                         "symbol_name": item.symbol_name,
                         "line_start": item.line_start,
                         "line_end": item.line_end,

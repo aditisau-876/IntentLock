@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from sqlalchemy.orm import Session
+from pathlib import Path
+import hashlib
 
 from ..config import settings
 from ..errors import AppError
-from ..models import Criterion, Evidence, Project, TestCase, TestCriterionLink, utcnow
+from ..models import Criterion, Evidence, Project, TestCase, TestCriterionLink, VerificationReport, utcnow
 from .ai_reasoning import explain_results
 from .matching import build_profile, candidate_symbols, map_tests
 from .queries import latest_analysis_run, latest_test_execution, load_inventory, outcome_map, project_criteria
@@ -56,6 +58,23 @@ def refresh_test_links(db: Session, project: Project, inventory, criteria: list[
     return created
 
 
+def _source_hash(repository_root: str, relative_path: str) -> str:
+    if not repository_root or not relative_path:
+        return ""
+    root = Path(repository_root).resolve()
+    candidate = (root / relative_path).resolve()
+    try:
+        candidate.relative_to(root)
+    except ValueError:
+        return ""
+    if not candidate.is_file():
+        return ""
+    try:
+        return hashlib.sha256(candidate.read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
 def inventory_run_id(inventory, db, project) -> str:  # pragma: no cover - compatibility shim
     analysis = latest_analysis_run(db, project.id)
     return analysis.id if analysis else ""
@@ -92,12 +111,21 @@ async def verify_project(
         if error:
             warnings.append(f"AI explanation unavailable: {error}")
 
-    criterion_ids = [criterion.id for criterion in criteria]
-    db.query(Evidence).filter(Evidence.criterion_id.in_(criterion_ids)).delete(
-        synchronize_session=False
+    # Each verification is an immutable run. Evidence from earlier runs remains
+    # queryable and is never overwritten by a later analysis.
+    execution = latest_test_execution(db, project.id)
+    verification_run = VerificationReport(
+        project_id=project.id,
+        analysis_run_id=analysis.id,
+        execution_id=execution.id if execution else None,
+        summary={},
+        payload={},
     )
+    db.add(verification_run)
+    db.flush()
 
     by_id = {criterion.id: criterion for criterion in criteria}
+    repository_root = analysis.repository_version.root_path if analysis.repository_version else ""
     for result in results:
         criterion = by_id[result.criterion_id]
         criterion.status = result.status
@@ -124,9 +152,11 @@ async def verify_project(
                 Evidence(
                     criterion_id=item.criterion_id,
                     analysis_run_id=analysis.id,
+                    verification_run_id=verification_run.id,
                     layer=item.layer,
                     evidence_type=item.evidence_type,
                     file_path=item.file_path,
+                    source_hash=_source_hash(repository_root, item.file_path),
                     symbol_name=item.symbol_name,
                     line_start=item.line_start,
                     line_end=item.line_end,
@@ -145,38 +175,32 @@ async def verify_project(
 
 
 def persist_report_snapshot(db: Session, project: Project, results: list[CriterionResult]) -> None:
-    """Keep a small immutable snapshot of each verification for the dashboard."""
-    from ..models import VerificationReport
+    """Finalize the immutable verification-run snapshot created by verify_project."""
+    from .queries import latest_test_execution
 
     analysis = latest_analysis_run(db, project.id)
     execution = latest_test_execution(db, project.id)
+    run = (
+        db.query(VerificationReport)
+        .filter(VerificationReport.project_id == project.id)
+        .order_by(VerificationReport.created_at.desc())
+        .first()
+    )
+    if run is None:
+        return
     total = len(results)
     counts = {
         status: sum(1 for result in results if result.status == status)
         for status in ("satisfied", "partial", "missing", "unverified")
     }
-    summary = {
+    run.analysis_run_id = analysis.id if analysis else None
+    run.execution_id = execution.id if execution else None
+    run.summary = {
         "total_criteria": total,
         **counts,
-        "implementation_coverage": round(
-            sum(1 for result in results if result.implementation_found) / total * 100, 1
-        )
-        if total
-        else 0.0,
-        "test_coverage": round(
-            sum(1 for result in results if result.test_verified) / total * 100, 1
-        )
-        if total
-        else 0.0,
+        "implementation_coverage": round(sum(1 for result in results if result.implementation_found) / total * 100, 1) if total else 0.0,
+        "test_coverage": round(sum(1 for result in results if result.test_verified) / total * 100, 1) if total else 0.0,
         "verification_coverage": round(counts["satisfied"] / total * 100, 1) if total else 0.0,
     }
-    db.add(
-        VerificationReport(
-            project_id=project.id,
-            analysis_run_id=analysis.id if analysis else None,
-            execution_id=execution.id if execution else None,
-            summary=summary,
-            payload={"criteria": [{"code": r.code, "status": r.status} for r in results]},
-        )
-    )
+    run.payload = {"criteria": [{"code": result.code, "status": result.status} for result in results]}
     db.commit()

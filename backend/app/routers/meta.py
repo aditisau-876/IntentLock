@@ -20,6 +20,7 @@ from ..deps import require_user
 from ..models import Project, User
 from ..services.reporting import build_dashboard
 from ..services.runner import docker_status
+from ..services import supabase_auth, supabase_storage
 
 router = APIRouter(prefix="/api", tags=["meta"])
 
@@ -40,6 +41,9 @@ def meta() -> dict:
         "features": {
             "llm_configured": settings.llm_configured,
             "auth_enabled": settings.auth_enabled,
+            "auth_provider": "supabase" if supabase_auth.configured() else "not_configured",
+            "database_provider": "supabase_postgres" if settings.database_url.startswith(("postgresql", "postgres")) else "local_sqlite",
+            "repository_storage": "supabase_storage" if supabase_storage.enabled() else "local_disk",
             "docker_tests_enabled": settings.enable_docker_tests,
             "max_upload_mb": settings.max_upload_bytes // (1024 * 1024),
             "max_files": settings.analysis_max_files,

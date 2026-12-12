@@ -27,6 +27,8 @@ from ..schemas import AnalysisRunOut, RepositoryOut, UploadResult
 from ..security.archive import ArchiveError, ArchiveLimits, safe_extract_zip
 from ..services.analyzer import analyze_repository
 from ..services.matching import build_profile, candidate_symbols, map_tests
+from ..services import supabase_storage
+from ..services.repository_files import ensure_repository_root
 from ..services.queries import project_criteria
 
 router = APIRouter(prefix="/api/projects", tags=["repositories"])
@@ -160,10 +162,15 @@ async def upload_repository(
     user: User | None = Depends(require_user),
 ) -> dict:
     project = scoped_project(db, project_id, user)
-    filename = (file.filename or "").strip()
+    raw_filename = (file.filename or "").replace("\\", "/").strip()
+    filename = Path(raw_filename).name
+    if len(filename) > 255:
+        raise AppError("Repository filename must be 255 characters or fewer.", status_code=400)
     if not filename.lower().endswith(".zip"):
         raise AppError("Upload a .zip archive of the repository.", status_code=400)
 
+    if settings.supabase_storage_required and not supabase_storage.enabled():
+        raise AppError("Repository archive storage is not configured. Set the Supabase Storage service key.", status_code=503, code="storage_not_configured")
     repository = db.query(Repository).filter(Repository.project_id == project.id).first()
     if repository is None:
         repository = Repository(project_id=project.id, name=filename)
@@ -195,6 +202,10 @@ async def upload_repository(
         if size == 0:
             raise AppError("The uploaded archive is empty.", status_code=400)
         extracted = safe_extract_zip(zip_path, version_dir / "repo", _limits())
+        storage_path = None
+        if supabase_storage.enabled():
+            storage_path = f"users/{user.id if user else 'anonymous'}/projects/{project.id}/v{next_version}/{filename}"
+            supabase_storage.upload_archive(storage_path, zip_path.read_bytes())
     except ArchiveError as exc:
         shutil.rmtree(version_dir, ignore_errors=True)
         raise AppError(exc.message, status_code=exc.status_code, code="unsafe_archive") from exc
@@ -216,6 +227,7 @@ async def upload_repository(
         extracted_size=extracted.total_bytes,
         file_count=extracted.file_count,
         languages=extracted.languages,
+        storage_path=storage_path,
     )
     repository.name = filename
     repository.updated_at = utcnow()
@@ -226,6 +238,8 @@ async def upload_repository(
     for old in repository.versions:
         if old.version_number <= next_version - MAX_KEPT_VERSIONS:
             shutil.rmtree(project_dir / f"v{old.version_number}", ignore_errors=True)
+            if old.storage_path:
+                supabase_storage.delete_archive(old.storage_path)
             db.delete(old)
     project.updated_at = utcnow()
     db.commit()
@@ -263,13 +277,7 @@ def analyze(
     version = repository.latest_version
     if version is None:
         raise AppError("Upload a repository first.", status_code=400, code="no_repository")
-    root = Path(version.root_path)
-    if not root.is_dir():
-        raise AppError(
-            "The uploaded repository is no longer available on disk. Upload it again.",
-            status_code=409,
-            code="repository_missing",
-        )
+    root = ensure_repository_root(version, project.id)
 
     inventory = analyze_repository(root)
 
