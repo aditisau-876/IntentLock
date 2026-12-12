@@ -217,3 +217,21 @@ def test_analysis_of_real_benchmark_repository():
     assert {"create_reset_token", "reset_password", "hash_password"} <= names
     assert len(inventory.tests) == 6
     assert inventory.errors == []
+
+
+def test_analyzer_warns_about_placeholder_and_trivial_test(tmp_path):
+    from app.services.analyzer import analyze_repository
+    (tmp_path / "service.py").write_text(
+        "def unfinished():\n    raise NotImplementedError()\n\n"
+        "def test_smoke():\n    assert True\n", encoding="utf-8"
+    )
+    inventory = analyze_repository(tmp_path)
+    assert any("not_implemented" in warning for warning in inventory.warnings)
+    assert any("trivial_test_assertion" in warning for warning in inventory.warnings)
+
+
+def test_analyzer_reports_todo_markers(tmp_path):
+    from app.services.analyzer import analyze_repository
+    (tmp_path / "service.py").write_text("# TODO: finish auth checks\ndef ready():\n    return True\n", encoding="utf-8")
+    inventory = analyze_repository(tmp_path)
+    assert any("TODO/FIXME" in warning for warning in inventory.warnings)

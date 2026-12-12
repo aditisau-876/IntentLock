@@ -184,6 +184,7 @@ async def upload_repository(
     zip_path = version_dir / "upload.zip"
 
     size = 0
+    storage_path = None
     try:
         with open(zip_path, "wb") as sink:
             while True:
@@ -210,7 +211,6 @@ async def upload_repository(
             code="storage_not_configured",
         )
 
-        storage_path = None
         if supabase_storage.enabled():
             storage_path = f"users/{user.id if user else 'anonymous'}/projects/{project.id}/v{next_version}/{filename}"
             supabase_storage.upload_archive(storage_path, zip_path.read_bytes())
@@ -239,18 +239,37 @@ async def upload_repository(
     )
     repository.name = filename
     repository.updated_at = utcnow()
-    db.add(version)
-    db.flush()
 
-    # Keep disk usage bounded: drop versions older than the retained window.
-    for old in repository.versions:
-        if old.version_number <= next_version - MAX_KEPT_VERSIONS:
-            shutil.rmtree(project_dir / f"v{old.version_number}", ignore_errors=True)
-            if old.storage_path:
-                supabase_storage.delete_archive(old.storage_path)
+    # Commit metadata before deleting older archives. If any database operation
+    # fails, the previous latest version and its files remain intact.
+    old_versions = []
+    try:
+        db.add(version)
+        db.flush()
+        old_versions = [
+            old for old in list(repository.versions)
+            if old.version_number <= next_version - MAX_KEPT_VERSIONS
+        ]
+        for old in old_versions:
             db.delete(old)
-    project.updated_at = utcnow()
-    db.commit()
+        project.updated_at = utcnow()
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        shutil.rmtree(version_dir, ignore_errors=True)
+        if storage_path:
+            supabase_storage.delete_archive(storage_path)
+        raise AppError(
+            "The repository version could not be committed. The previous version was preserved.",
+            status_code=500,
+            code="repository_commit_failed",
+        ) from exc
+
+    # Physical cleanup happens only after the database transaction succeeds.
+    for old in old_versions:
+        shutil.rmtree(project_dir / f"v{old.version_number}", ignore_errors=True)
+        if old.storage_path:
+            supabase_storage.delete_archive(old.storage_path)
 
     return {
         "message": "Repository uploaded and extracted.",

@@ -234,3 +234,10 @@ def test_meta_endpoint_exposes_capabilities(auth_client):
     assert "satisfied" in meta["statuses"]
     assert meta["features"]["auth_enabled"] is True
     assert meta["test_runner"]["available"] is False
+
+
+def test_readiness_probe_checks_database(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+    assert response.json()["checks"]["database"] == "ok"

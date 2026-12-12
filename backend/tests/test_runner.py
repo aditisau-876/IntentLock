@@ -94,7 +94,12 @@ def test_docker_command_is_locked_down(repo: Path, monkeypatch):
     assert "--user=65534:65534" in create_args
     assert any(str(arg).startswith("--memory=") for arg in create_args)
     assert any(str(arg).startswith("--cpus=") for arg in create_args)
-    assert "--pids-limit=128" in create_args
+    assert "--pids-limit=64" in create_args
+    assert "--ipc=none" in create_args
+    assert "--init" in create_args
+    assert "--ulimit=nofile=64:64" in create_args
+    assert "--ulimit=core=0" in create_args
+    assert "PYTEST_DISABLE_PLUGIN_AUTOLOAD=1" in create_args
     assert f"{repo.resolve()}:/workspace:ro" in create_args
     assert any(str(arg).startswith("--tmpfs=/tmp:") for arg in create_args)
 
@@ -152,3 +157,9 @@ def test_docker_status_when_disabled():
     status = runner.docker_status()
     assert status["available"] is False
     assert "ENABLE_DOCKER_TESTS" in status["reason"]
+
+
+def test_parameterized_pytest_node_id_is_allowed(repo: Path):
+    safe, rejected = runner.validate_node_ids(repo, ["tests/test_reset.py::test_ok[case-1]"])
+    assert safe == ["tests/test_reset.py::test_ok[case-1]"]
+    assert rejected == []

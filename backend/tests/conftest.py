@@ -74,6 +74,16 @@ def _fake_get_user(token: str):
 def _fake_signout(token: str):
     _FAKE_TOKENS.pop(token, None)
 
+def _fake_recovery(email: str, redirect_to: str | None = None):
+    return {"message": "recovery email queued"}
+
+def _fake_update_password(token: str, password: str):
+    if token not in _FAKE_TOKENS:
+        raise AuthError("Invalid recovery session.")
+    user = _FAKE_TOKENS[token]
+    _FAKE_USERS[user["email"]]["password"] = password
+    return user
+
 @pytest.fixture(autouse=True)
 def _mock_supabase_auth(monkeypatch):
     _FAKE_USERS.clear(); _FAKE_TOKENS.clear()
@@ -82,6 +92,8 @@ def _mock_supabase_auth(monkeypatch):
     monkeypatch.setattr(supabase_auth, "get_user", _fake_get_user)
     monkeypatch.setattr(supabase_auth, "refresh", _fake_refresh)
     monkeypatch.setattr(supabase_auth, "signout", _fake_signout)
+    monkeypatch.setattr(supabase_auth, "request_password_recovery", _fake_recovery)
+    monkeypatch.setattr(supabase_auth, "update_password", _fake_update_password)
 
 
 @pytest.fixture(autouse=True)

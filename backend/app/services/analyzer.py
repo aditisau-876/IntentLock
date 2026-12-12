@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ast
 import os
+import re
 import time
 from pathlib import Path, PurePosixPath
 
@@ -316,6 +317,7 @@ class PythonInventory(ast.NodeVisitor):
                 meta={
                     "class": class_name,
                     "is_async": isinstance(node, ast.AsyncFunctionDef),
+                    "quality_flags": _function_quality_flags(node, is_test=is_test),
                     **(route or {}),
                 },
             )
@@ -327,6 +329,54 @@ class PythonInventory(ast.NodeVisitor):
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
         self._visit_function(node)
+
+
+
+def _function_quality_flags(node: ast.FunctionDef | ast.AsyncFunctionDef, *, is_test: bool) -> list[str]:
+    body = list(node.body)
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and isinstance(body[0].value.value, str):
+        body = body[1:]
+    flags: list[str] = []
+    if len(body) == 1 and isinstance(body[0], ast.Pass):
+        flags.append("empty_implementation")
+    if len(body) == 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) and body[0].value.value is Ellipsis:
+        flags.append("ellipsis_placeholder")
+    if len(body) == 1 and isinstance(body[0], ast.Raise):
+        exc = body[0].exc
+        name = _attr_path(exc.func if isinstance(exc, ast.Call) else exc)
+        if name and name.endswith("NotImplementedError"):
+            flags.append("not_implemented")
+    if is_test and len(body) == 1 and isinstance(body[0], ast.Assert):
+        test = body[0].test
+        if isinstance(test, ast.Constant) and test.value is True:
+            flags.append("trivial_test_assertion")
+    return flags
+
+
+def _quality_warnings(rel_path: str, source: str, tree: ast.AST | None = None) -> list[str]:
+    warnings: list[str] = []
+    for line_number, line in enumerate(source.splitlines(), 1):
+        if re.search(r"\b(TODO|FIXME|XXX)\b", line, re.IGNORECASE):
+            warnings.append(f"{rel_path}:{line_number}: unresolved TODO/FIXME marker; review before treating the feature as complete.")
+    if tree is not None:
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                is_test = node.name.startswith("test_") or "/tests/" in f"/{rel_path.lower()}"
+                flags = _function_quality_flags(node, is_test=is_test)
+                if flags:
+                    warnings.append(f"{rel_path}:{node.lineno}: {node.name} may be incomplete or superficial ({', '.join(flags)}); manual review required.")
+    else:
+        for match in re.finditer(r"(?:function\s+([\w$]+)|(?:const|let|var)\s+([\w$]+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|[\w$]+)\s*=>)\s*\{\s*\}", source):
+            name = match.group(1) or match.group(2) or "anonymous"
+            warnings.append(f"{rel_path}:{_line_number(source, match.start())}: {name} has an empty function body; manual review required.")
+        if "test" in rel_path.lower() or "spec" in rel_path.lower():
+            if re.search(r"\b(?:it|test)\s*\([^,]+,\s*(?:async\s*)?\(?(?:\)\s*=>|function)\s*\{\s*expect\s*\(\s*true\s*\)\.toBe\(\s*true\s*\)\s*;?\s*\}", source):
+                warnings.append(f"{rel_path}: a test appears to contain only a tautological assertion; manual review required.")
+    return warnings
+
+
+def _line_number(source: str, index: int) -> int:
+    return source.count("\n", 0, index) + 1
 
 
 def _classify(rel_path: str, suffix: str, name: str) -> str:
@@ -453,11 +503,13 @@ def analyze_repository(
                     continue
                 visitor = PythonInventory(rel, source)
                 visitor.visit(tree)
+                inventory.warnings.extend(_quality_warnings(rel, source, tree))
                 inventory.symbols.extend(visitor.symbols)
                 inventory.tests.extend(visitor.tests)
                 record.parser = "ast"
             else:
                 symbols, tests, warnings = parse_js_file(rel, source, language)
+                inventory.warnings.extend(_quality_warnings(rel, source))
                 inventory.symbols.extend(symbols)
                 inventory.tests.extend(tests)
                 inventory.warnings.extend(warnings)

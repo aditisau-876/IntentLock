@@ -72,3 +72,17 @@ def _normalise(data: dict[str, Any]) -> dict[str, Any]:
     if not expires_at and data.get("expires_in"):
         expires_at = int(datetime.now(timezone.utc).timestamp()) + int(data["expires_in"])
     return {"token": data.get("access_token"), "refresh_token": data.get("refresh_token"), "expires_at": expires_at, "user": user}
+
+
+def request_password_recovery(email: str, redirect_to: str | None = None) -> None:
+    """Ask Supabase to send a password recovery email."""
+    payload: dict[str, Any] = {"email": email}
+    if redirect_to:
+        payload["redirect_to"] = redirect_to
+    _request("POST", "/recover", json=payload)
+
+
+def update_password(access_token: str, password: str) -> dict[str, Any]:
+    """Update the authenticated user's password after a valid recovery link."""
+    data = _request("PUT", "/user", token=access_token, json={"password": password})
+    return data.get("user", data)

@@ -50,7 +50,7 @@ def _path(name: str, default: Path) -> Path:
 @dataclass
 class Settings:
     app_name: str = "IntentLock API"
-    version: str = "2.0.0"
+    version: str = "3.0.0"
     environment: str = "development"
 
     database_url: str = ""
@@ -78,6 +78,11 @@ class Settings:
 
     # Auth
     auth_enabled: bool = True
+    auth_login_max_failures: int = 10
+    auth_login_window_seconds: int = 300
+    auth_login_lockout_seconds: int = 600
+    auth_recovery_max_requests: int = 3
+    auth_recovery_window_seconds: int = 3600
 
     # LLM (optional; deterministic local fallback is always available)
     llm_base_url: str = ""
@@ -103,7 +108,7 @@ class Settings:
     def reload(self) -> "Settings":
         """Re-read the environment into this same object (used by tests)."""
         self.app_name = _str("APP_NAME", "IntentLock API")
-        self.version = _str("APP_VERSION", "2.0.0")
+        self.version = _str("APP_VERSION", "3.0.0")
         self.environment = _str("ENVIRONMENT", "development")
         self.database_url = _str("DATABASE_URL")
         self.auto_create_schema = _bool("AUTO_CREATE_SCHEMA", True)
@@ -124,6 +129,11 @@ class Settings:
         self.analysis_max_file_bytes = _int("ANALYSIS_MAX_FILE_MB", 1) * 1024 * 1024
 
         self.auth_enabled = _bool("AUTH_ENABLED", True)
+        self.auth_login_max_failures = max(3, min(_int("AUTH_LOGIN_MAX_FAILURES", 10), 50))
+        self.auth_login_window_seconds = max(60, min(_int("AUTH_LOGIN_WINDOW_SECONDS", 300), 3600))
+        self.auth_login_lockout_seconds = max(60, min(_int("AUTH_LOGIN_LOCKOUT_SECONDS", 600), 86400))
+        self.auth_recovery_max_requests = max(1, min(_int("AUTH_RECOVERY_MAX_REQUESTS", 3), 20))
+        self.auth_recovery_window_seconds = max(300, min(_int("AUTH_RECOVERY_WINDOW_SECONDS", 3600), 86400))
 
         self.llm_base_url = _str("LLM_BASE_URL").rstrip("/")
         self.llm_api_key = _str("LLM_API_KEY")

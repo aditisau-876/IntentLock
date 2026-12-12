@@ -46,10 +46,11 @@ function Field({label,children,hint}) {
   return <label className="field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
 }
 
-function AuthScreen({onAuthenticated}) {
-  const [mode,setMode] = useState("login");
+function AuthScreen({onAuthenticated, recoveryMode=false, onRecoveryComplete}) {
+  const [mode,setMode] = useState(recoveryMode ? "reset" : "login");
   const [email,setEmail] = useState("");
   const [password,setPassword] = useState("");
+  const [confirmPassword,setConfirmPassword] = useState("");
   const [name,setName] = useState("");
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState("");
@@ -57,25 +58,42 @@ function AuthScreen({onAuthenticated}) {
   async function submit(e) {
     e.preventDefault(); setError(""); setSuccess(""); setBusy(true);
     try {
+      if (mode === "recover") {
+        const result = await api("/api/auth/password/recover", {method:"POST",body:{email}});
+        setSuccess(result.message || "If an account exists for that email, a password reset link has been sent.");
+        return;
+      }
+      if (mode === "reset") {
+        if (password !== confirmPassword) throw new Error("The passwords do not match.");
+        await api("/api/auth/password/update", {method:"POST",body:{password}});
+        setToken(null); history.replaceState({}, "", location.pathname);
+        setPassword(""); setConfirmPassword(""); setMode("login");
+        onRecoveryComplete?.();
+        setSuccess("Password updated. Sign in with your new password.");
+        return;
+      }
       const data = await api(`/api/auth/${mode}`, {method:"POST",body:{email,password,...(mode==="register"?{name}:{})}});
       if (!data.token) { setSuccess("Account created. Please confirm your email using the link Supabase sent, then sign in."); return; }
       setToken(data.token); setRefreshToken(data.refresh_token); onAuthenticated(data.user);
     } catch(err) { setError(err.message); } finally { setBusy(false); }
   }
+  const title = mode === "login" ? "Welcome back." : mode === "register" ? "Create your workspace." : mode === "recover" ? "Reset your password." : "Choose a new password.";
   return <div className="auth-screen">
     <div className="auth-glow"/>
     <div className="auth-card">
       <Brand/>
-      <div className="auth-intro"><span className="eyebrow">DEVELOPER ASSURANCE PLATFORM</span><h1>{mode==="login"?"Welcome back.":"Create your workspace."}</h1><p>Verify what your AI coding agent actually built.</p></div>
+      <div className="auth-intro"><span className="eyebrow">DEVELOPER ASSURANCE PLATFORM</span><h1>{title}</h1><p>Verify what your AI coding agent actually built.</p></div>
       <form onSubmit={submit} className="stack">
         {mode==="register" && <Field label="Your name"><input value={name} onChange={e=>setName(e.target.value)} placeholder="Ada Lovelace" maxLength={120}/></Field>}
-        <Field label="Email address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field>
-        <Field label="Password" hint={mode==="register"?"Use at least 8 characters.":null}><input type="password" required minLength={mode==="register"?8:1} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></Field>
+        {mode!=="reset" && <Field label="Email address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} placeholder="you@example.com"/></Field>}
+        {(mode==="login" || mode==="register" || mode==="reset") && <Field label={mode==="reset"?"New password":"Password"} hint={mode==="register"||mode==="reset"?"Use at least 8 characters.":null}><input type="password" required minLength={mode==="register"||mode==="reset"?8:1} autoComplete={mode==="login"?"current-password":"new-password"} value={password} onChange={e=>setPassword(e.target.value)} placeholder="••••••••"/></Field>}
+        {mode==="reset" && <Field label="Confirm new password"><input type="password" required minLength={8} autoComplete="new-password" value={confirmPassword} onChange={e=>setConfirmPassword(e.target.value)} placeholder="••••••••"/></Field>}
         {error && <div className="alert error"><AlertCircle size={16}/>{error}</div>}
         {success && <div className="alert success"><CheckCircle2 size={16}/>{success}</div>}
-        <Button type="submit" loading={busy}>{mode==="login"?"Sign in":"Create account"} <ArrowRight size={16}/></Button>
+        <Button type="submit" loading={busy}>{mode==="login"?"Sign in":mode==="register"?"Create account":mode==="recover"?"Send reset link":"Update password"} <ArrowRight size={16}/></Button>
       </form>
-      <p className="auth-switch">{mode==="login"?"New to IntentLock?":"Already have an account?"} <button onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setSuccess("");}}>{mode==="login"?"Create account":"Sign in"}</button></p>
+      {mode==="login" && <p className="auth-switch"><button onClick={()=>{setMode("recover");setError("");setSuccess("");}}>Forgot password?</button></p>}
+      {mode!=="reset" && <p className="auth-switch">{mode==="login"?"New to IntentLock?":mode==="register"?"Already have an account?":"Remembered your password?"} <button onClick={()=>{setMode(mode==="login"?"register":"login");setError("");setSuccess("");}}>{mode==="login"?"Create account":"Sign in"}</button></p>}
       <div className="auth-foot"><LockKeyhole size={13}/> Your projects are isolated to your account.</div>
     </div>
   </div>;
@@ -97,6 +115,7 @@ function App() {
   const [error,setError] = useState("");
   const [mobileNav,setMobileNav] = useState(false);
   const [meta,setMeta] = useState(null);
+  const [recoveryMode,setRecoveryMode] = useState(false);
 
   const navigate = useCallback((next) => {
     const safe = NAV.some(n=>n.id===next) ? next : "dashboard";
@@ -115,6 +134,12 @@ function App() {
     return list;
   },[project?.id]);
   useEffect(()=>{
+    const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
+    const recoveryToken = hash.get("access_token");
+    if (recoveryToken && hash.get("type") === "recovery") {
+      setToken(recoveryToken); setRefreshToken(hash.get("refresh_token")); setRecoveryMode(true);
+      history.replaceState({}, "", location.pathname);
+    }
     (async()=>{
       try {
         const m=await api("/api/meta"); setMeta(m); setAuthEnabled(!!m.features?.auth_enabled);
@@ -147,7 +172,7 @@ function App() {
   }
 
   if (!authReady) return <div className="loading-screen"><Loader2 className="spin" size={26}/> Connecting to IntentLock…</div>;
-  if (authEnabled && !user) return <><AuthScreen onAuthenticated={authenticated}/>{error && <div className="floating-error">{error}</div>}</>;
+  if (authEnabled && (!user || recoveryMode)) return <><AuthScreen onAuthenticated={authenticated} recoveryMode={recoveryMode} onRecoveryComplete={()=>setRecoveryMode(false)}/>{error && <div className="floating-error">{error}</div>}</>;
   if (error && !meta) return <div className="connection-error"><ShieldCheck size={30}/><h2>IntentLock API unavailable</h2><p>{error}</p><Button onClick={()=>location.reload()}>Retry connection</Button></div>;
 
   const Page = {
