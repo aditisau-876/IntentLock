@@ -1,0 +1,138 @@
+"""Central configuration for IntentLock.
+
+Every setting comes from the environment (optionally via `backend/.env`).
+No secrets are ever stored in the database or shipped to the frontend.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(BACKEND_DIR / ".env")
+
+
+def _str(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def _bool(name: str, default: bool = False) -> bool:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _int(name: str, default: int) -> int:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        return default
+
+
+def _path(name: str, default: Path) -> Path:
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    candidate = Path(raw)
+    if not candidate.is_absolute():
+        candidate = BACKEND_DIR / candidate
+    return candidate.resolve()
+
+
+@dataclass
+class Settings:
+    app_name: str = "IntentLock API"
+    version: str = "2.0.0"
+    environment: str = "development"
+
+    database_url: str = "sqlite:///./intentlock.db"
+    auto_create_schema: bool = True
+
+    upload_dir: Path = field(default_factory=lambda: BACKEND_DIR / "uploads")
+
+    # Upload hardening
+    max_upload_bytes: int = 30 * 1024 * 1024
+    max_extracted_bytes: int = 120 * 1024 * 1024
+    max_archive_entries: int = 2000
+    max_single_file_bytes: int = 5 * 1024 * 1024
+    max_compression_ratio: int = 250
+
+    # Analysis limits
+    analysis_max_files: int = 1500
+    analysis_max_file_bytes: int = 1024 * 1024
+
+    # Auth
+    auth_enabled: bool = True
+    session_ttl_hours: int = 24 * 7
+
+    # LLM (optional; deterministic local fallback is always available)
+    llm_base_url: str = ""
+    llm_api_key: str = ""
+    llm_model: str = ""
+    llm_timeout_seconds: int = 30
+
+    # Isolated test execution
+    enable_docker_tests: bool = False
+    docker_image: str = "intentlock-test-runner:local"
+    test_timeout_seconds: int = 120
+    test_memory_limit: str = "512m"
+    test_cpu_limit: str = "1"
+
+    cors_origins: list[str] = field(
+        default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
+    )
+
+    @property
+    def llm_configured(self) -> bool:
+        return bool(self.llm_base_url and self.llm_api_key and self.llm_model)
+
+    def reload(self) -> "Settings":
+        """Re-read the environment into this same object (used by tests)."""
+        self.app_name = _str("APP_NAME", "IntentLock API")
+        self.version = _str("APP_VERSION", "2.0.0")
+        self.environment = _str("ENVIRONMENT", "development")
+        self.database_url = _str("DATABASE_URL", "sqlite:///./intentlock.db")
+        self.auto_create_schema = _bool("AUTO_CREATE_SCHEMA", True)
+        self.upload_dir = _path("UPLOAD_DIR", BACKEND_DIR / "uploads")
+
+        self.max_upload_bytes = _int("MAX_UPLOAD_MB", 30) * 1024 * 1024
+        self.max_extracted_bytes = _int("MAX_EXTRACTED_MB", 120) * 1024 * 1024
+        self.max_archive_entries = _int("MAX_ARCHIVE_ENTRIES", 2000)
+        self.max_single_file_bytes = _int("MAX_SINGLE_FILE_MB", 5) * 1024 * 1024
+        self.max_compression_ratio = _int("MAX_COMPRESSION_RATIO", 250)
+
+        self.analysis_max_files = _int("ANALYSIS_MAX_FILES", 1500)
+        self.analysis_max_file_bytes = _int("ANALYSIS_MAX_FILE_MB", 1) * 1024 * 1024
+
+        self.auth_enabled = _bool("AUTH_ENABLED", True)
+        self.session_ttl_hours = _int("SESSION_TTL_HOURS", 24 * 7)
+
+        self.llm_base_url = _str("LLM_BASE_URL").rstrip("/")
+        self.llm_api_key = _str("LLM_API_KEY")
+        self.llm_model = _str("LLM_MODEL")
+        self.llm_timeout_seconds = _int("LLM_TIMEOUT_SECONDS", 30)
+
+        self.enable_docker_tests = _bool("ENABLE_DOCKER_TESTS", False)
+        self.docker_image = _str("DOCKER_IMAGE", "intentlock-test-runner:local")
+        self.test_timeout_seconds = _int("TEST_TIMEOUT_SECONDS", 120)
+        self.test_memory_limit = _str("TEST_MEMORY_LIMIT", "512m")
+        self.test_cpu_limit = _str("TEST_CPU_LIMIT", "1")
+
+        origins = _str("CORS_ORIGINS")
+        self.cors_origins = (
+            [o.strip() for o in origins.split(",") if o.strip()]
+            if origins
+            else ["http://localhost:5173", "http://127.0.0.1:5173"]
+        )
+        return self
+
+
+settings = Settings().reload()
