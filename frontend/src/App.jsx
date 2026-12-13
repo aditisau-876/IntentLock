@@ -48,7 +48,11 @@ function Field({label,children,hint}) {
 }
 
 function Brand() {
-  return <div className="brand"><span className="brand-wordmark">IntentLock</span><span className="brand-caption">ENGINEERING ASSURANCE</span></div>;
+  return <div className="brand" aria-label="IntentLock">
+    <img className="brand-logo brand-logo-light" src="/intentlock-logo.png" alt="IntentLock" />
+    <img className="brand-logo brand-logo-dark" src="/intentlock-logo-dark.png" alt="" aria-hidden="true" />
+    <span className="brand-caption">ENGINEERING ASSURANCE</span>
+  </div>;
 }
 
 function GoogleMark() {
