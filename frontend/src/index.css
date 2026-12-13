@@ -284,3 +284,43 @@ a, button { transition-timing-function: cubic-bezier(.2,.7,.2,1); }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   [data-reveal] { opacity: 1; transform: none; }
 }
+
+
+/* IntentLock brand assets */
+.brand {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.brand-logo {
+  display: block;
+  width: 190px;
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+}
+.brand-logo-dark { display: none; }
+.brand-caption {
+  display: block;
+  margin: 0 0 0 2px;
+  font-size: 8px;
+  line-height: 1.2;
+  letter-spacing: 1.8px;
+}
+.landing-page .brand-logo-light,
+.auth-panel .brand-logo-light,
+.landing-footer .brand-logo-light { display: none; }
+.landing-page .brand-logo-dark,
+.auth-panel .brand-logo-dark,
+.landing-footer .brand-logo-dark { display: block; }
+.landing-nav .brand-logo { width: 184px; }
+.landing-footer .brand-logo { width: 158px; }
+.auth-panel .brand-logo { width: 180px; }
+.landing-footer .brand-caption,
+.auth-panel .brand-caption { color: #858980; }
+@media (max-width: 640px) {
+  .brand-logo { width: 168px; }
+  .landing-nav .brand-logo { width: 150px; }
+  .landing-footer .brand-logo { width: 138px; }
+}
