@@ -319,6 +319,12 @@ a, button { transition-timing-function: cubic-bezier(.2,.7,.2,1); }
 .auth-panel .brand-logo { width: 180px; }
 .landing-footer .brand-caption,
 .auth-panel .brand-caption { color: #858980; }
+/* White wordmark on the dark landing navbar and sign-in panel only.
+   Reuses the existing white-wordmark asset; icon, size and placement are unchanged. */
+.landing-nav .brand .brand-logo-light,
+.auth-panel .brand .brand-logo-light { display: block; }
+.landing-nav .brand .brand-logo-dark,
+.auth-panel .brand .brand-logo-dark { display: none; }
 @media (max-width: 640px) {
   .brand-logo { width: 168px; }
   .landing-nav .brand-logo { width: 150px; }
